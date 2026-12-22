@@ -14,7 +14,6 @@ function hashCode(code) {
   return crypto.createHash('sha256').update(code.trim()).digest('hex');
 }
 
-// 10 รหัสเข้าห้อง (แก้รหัสผ่านจริงได้ตรงนี้)
 const USERS_CONFIG = [
   { username: 'Admin', role: 'admin', hash: hashCode('ADMIN-001') },
   { username: 'Player1', role: 'player', hash: hashCode('P01') },
@@ -43,13 +42,14 @@ function defaultSettings() {
     smallBlind: 10,
     bigBlind: 20,
     increaseEveryRounds: 2,
-    blindMultiplier: 2
+    blindMultiplier: 2,
+    endOnZeroChips: true
   };
 }
 
 let gameState = {
-  phase: 'lobby', // lobby, countdown, preflop, flop, turn, river, showdown
-  players: [],    // { socketId, username, role, chips, hand, bet, folded, acted, allIn, lastGain }
+  phase: 'lobby', // lobby, countdown, preflop, flop, turn, river, showdown, gameover
+  players: [],
   deck: [],
   communityCards: [],
   pot: 0,
@@ -61,7 +61,7 @@ let gameState = {
   roundCount: 0,
   turnRemaining: 0,
   countdownRemaining: 0,
-  winnerBanner: null, // { winners, handName, amount, share, round }
+  winnerBanner: null,
   winnerHistory: [],
   settings: defaultSettings()
 };
@@ -93,7 +93,6 @@ function createShuffledDeck() {
   return deck;
 }
 
-// ---------- Hand Evaluator (7 ใบ หา 5 ใบที่ดีที่สุด) ----------
 function getCombinations(arr, k) {
   const res = [];
   function helper(start, combo) {
@@ -161,13 +160,12 @@ function evaluateBestHand(cards) {
   return best;
 }
 
-// ---------- Broadcast ----------
 function broadcastState() {
   gameState.players.forEach((recipient) => {
     const isAdmin = recipient.role === 'admin';
     const sanitizedPlayers = gameState.players.map((p, idx) => {
       const isSelf = p.socketId === recipient.socketId;
-      const showCards = isSelf || (gameState.phase === 'showdown' && !p.folded);
+      const showCards = isSelf || (['showdown', 'gameover'].includes(gameState.phase) && !p.folded);
       return {
         username: p.username,
         role: p.role,
@@ -204,7 +202,6 @@ function broadcastState() {
   });
 }
 
-// ---------- Game Loop ----------
 function activeNonFoldedIndices() {
   return gameState.players
     .map((p, idx) => (!p.folded ? idx : -1))
@@ -274,9 +271,18 @@ function startNewHand() {
   clearAllTimers();
   const funded = gameState.players.filter(p => p.chips > 0);
   if (funded.length < 2) {
-    gameState.phase = 'lobby';
+    gameState.phase = 'gameover';
     gameState.turnIndex = -1;
-    io.emit('systemMessage', 'ผู้เล่นที่มีชิปเหลือไม่ถึง 2 คน กด Reset เกมใหม่เพื่อแจกงบเริ่มต้นใหม่');
+    const sorted = [...gameState.players].sort((a, b) => b.chips - a.chips);
+    const champ = sorted[0];
+    gameState.winnerBanner = {
+      winners: champ ? [champ.username] : ['-'],
+      handName: 'แชมป์โต๊ะ (ผู้เล่นอื่นชิปหมด)',
+      amount: champ ? champ.chips : 0,
+      share: champ ? champ.chips : 0,
+      round: gameState.roundCount,
+      isGameOver: true
+    };
     broadcastState();
     return;
   }
@@ -346,7 +352,6 @@ function startNewHand() {
 
 function finishHandWithWinners(winnerIndices, handName) {
   clearAllTimers();
-  gameState.phase = 'showdown';
   gameState.turnIndex = -1;
 
   const potTotal = gameState.pot;
@@ -369,16 +374,26 @@ function finishHandWithWinners(winnerIndices, handName) {
 
   gameState.roundCount += 1;
 
+  const hasZeroPlayer = gameState.players.some(p => p.chips <= 0);
   const banner = {
     winners: winnerNames,
     handName,
     amount: potTotal,
     share,
-    round: gameState.roundCount
+    round: gameState.roundCount,
+    isGameOver: gameState.settings.endOnZeroChips && hasZeroPlayer
   };
   gameState.winnerBanner = banner;
   gameState.winnerHistory = [banner, ...gameState.winnerHistory].slice(0, 8);
   gameState.pot = 0;
+
+  if (gameState.settings.endOnZeroChips && hasZeroPlayer) {
+    gameState.phase = 'gameover';
+    broadcastState();
+    return;
+  }
+
+  gameState.phase = 'showdown';
 
   if (gameState.roundCount % gameState.settings.increaseEveryRounds === 0) {
     gameState.settings.smallBlind *= gameState.settings.blindMultiplier;
@@ -390,7 +405,7 @@ function finishHandWithWinners(winnerIndices, handName) {
 
   autoNextHandle = setTimeout(() => {
     startNewHand();
-  }, 6500);
+  }, 5500);
 }
 
 function advancePhase() {
@@ -429,7 +444,7 @@ function advancePhase() {
   if (canActIndices().length <= 1) {
     gameState.turnIndex = -1;
     broadcastState();
-    autoNextHandle = setTimeout(() => advancePhase(), 1500);
+    autoNextHandle = setTimeout(() => advancePhase(), 1200);
     return;
   }
 
@@ -496,7 +511,7 @@ function handleAction(socketId, action, amount) {
     clearAllTimers();
     gameState.turnIndex = -1;
     broadcastState();
-    autoNextHandle = setTimeout(() => advancePhase(), 900);
+    autoNextHandle = setTimeout(() => advancePhase(), 800);
     return;
   }
 
@@ -513,7 +528,6 @@ function handleAction(socketId, action, amount) {
   startTurnTimer();
 }
 
-// ---------- Socket Events ----------
 io.on('connection', (socket) => {
   socket.on('login', (code, callback) => {
     const hashed = hashCode(code || '');
@@ -551,6 +565,7 @@ io.on('connection', (socket) => {
     gameState.settings.bigBlind = Math.max(2, parseInt(s.bigBlind, 10) || 20);
     gameState.settings.increaseEveryRounds = Math.max(1, parseInt(s.increaseEveryRounds, 10) || 2);
     gameState.settings.blindMultiplier = Math.max(2, parseInt(s.blindMultiplier, 10) || 2);
+    gameState.settings.endOnZeroChips = Boolean(s.endOnZeroChips);
 
     if (gameState.phase === 'lobby') {
       gameState.players.forEach((p) => { p.chips = gameState.settings.startingChips; });
@@ -568,6 +583,11 @@ io.on('connection', (socket) => {
     }
 
     clearAllTimers();
+    gameState.players.forEach((p) => {
+      p.chips = gameState.settings.startingChips;
+      p.lastGain = 0;
+    });
+    gameState.winnerHistory = [];
     gameState.dealerIndex = -1;
     gameState.roundCount = 0;
     gameState.countdownRemaining = gameState.settings.countdownSec;

@@ -2,31 +2,32 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Private Poker Room</title>
   <style>
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       font-family: 'Segoe UI', Tahoma, sans-serif;
       background: #0b1d14;
       color: #fff;
       margin: 0;
-      padding: 16px;
+      padding: 10px;
       text-align: center;
-      font-size: 16px;
+      font-size: 15px;
+      touch-action: manipulation;
     }
     .hidden { display: none !important; }
     .login-box {
-      max-width: 420px;
-      margin: 110px auto;
+      max-width: 400px;
+      margin: 16vh auto;
       background: #173b29;
-      padding: 36px;
+      padding: 28px;
       border-radius: 16px;
-      box-shadow: 0 12px 30px rgba(0,0,0,0.55);
       border: 1px solid rgba(212,175,55,0.45);
     }
     input, button {
       padding: 10px 14px;
-      border-radius: 8px;
+      border-radius: 10px;
       border: none;
       font-size: 15px;
       margin: 4px;
@@ -35,7 +36,7 @@
       background: #11241b;
       color: #fff;
       border: 1px solid rgba(255,255,255,0.22);
-      width: 82px;
+      width: 76px;
       text-align: center;
     }
     button { background: #d4af37; color: #111; font-weight: bold; cursor: pointer; }
@@ -46,38 +47,46 @@
     button.peek { background: #8e44ad; color: #fff; }
     button.raise { background: #27ae60; color: #fff; }
 
-    .top-header {
-      font-size: 24px;
-      font-weight: 700;
-      margin: 6px 0 10px;
+    .top-header { font-size: clamp(18px, 3vw, 24px); font-weight: 700; margin: 4px 0; color: #f9e79f; }
+    .msg { color: #f1c40f; font-weight: bold; min-height: 22px; font-size: 15px; margin: 4px 0; }
+
+    details.admin-wrap {
+      max-width: 1200px;
+      margin: 6px auto 10px;
+      text-align: left;
+    }
+    details.admin-wrap summary {
+      cursor: pointer;
+      background: rgba(0,0,0,0.65);
+      border: 1px solid #d4af37;
+      border-radius: 10px;
+      padding: 8px 14px;
       color: #f9e79f;
+      font-weight: bold;
     }
     .admin-panel {
-      background: rgba(0,0,0,0.72);
-      border: 2px solid #d4af37;
-      border-radius: 14px;
-      padding: 14px 16px;
-      max-width: 1220px;
-      margin: 8px auto 14px;
-      font-size: 15px;
+      background: rgba(0,0,0,0.78);
+      border: 1px solid rgba(212,175,55,0.7);
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 6px;
+      font-size: 14px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
       gap: 6px;
     }
-    .msg { color: #f1c40f; font-weight: bold; min-height: 26px; font-size: 17px; margin: 6px 0; }
 
     .table-wrapper {
       position: relative;
-      width: 1180px;
-      max-width: 97vw;
-      height: 620px;
-      margin: 14px auto;
+      width: min(1160px, 98vw);
+      height: clamp(360px, 60vh, 600px);
+      margin: 10px auto;
       background: radial-gradient(circle, #22794c 0%, #0e3a23 76%);
-      border: 18px solid #4e2f19;
-      border-radius: 310px;
-      box-shadow: inset 0 0 55px rgba(0,0,0,0.65), 0 16px 38px rgba(0,0,0,0.6);
+      border: clamp(10px, 2vw, 18px) solid #4e2f19;
+      border-radius: 999px;
+      box-shadow: inset 0 0 50px rgba(0,0,0,0.65), 0 12px 30px rgba(0,0,0,0.6);
     }
     .center-board {
       position: absolute;
@@ -85,183 +94,160 @@
       left: 50%;
       transform: translate(-50%, -50%);
       text-align: center;
-      width: 600px;
-      max-width: 88%;
+      width: min(560px, 78%);
     }
     .meta-line {
-      font-size: 16px;
-      color: #eef5f0;
-      margin-bottom: 8px;
-      background: rgba(0,0,0,0.45);
+      font-size: clamp(11px, 1.8vw, 15px);
+      background: rgba(0,0,0,0.5);
       display: inline-block;
-      padding: 5px 14px;
+      padding: 4px 12px;
       border-radius: 999px;
+      margin-bottom: 6px;
     }
     .pot-badge {
       display: inline-block;
-      background: rgba(0,0,0,0.75);
+      background: rgba(0,0,0,0.78);
       border: 2px solid #f1c40f;
       color: #f1c40f;
-      padding: 6px 22px;
-      border-radius: 26px;
+      padding: 4px 18px;
+      border-radius: 24px;
       font-weight: bold;
-      margin-bottom: 10px;
-      font-size: 22px;
+      margin-bottom: 8px;
+      font-size: clamp(15px, 2.5vw, 21px);
     }
-    .cards-row { display: flex; justify-content: center; gap: 8px; min-height: 98px; }
+    .cards-row { display: flex; justify-content: center; gap: 5px; min-height: 62px; }
     .card {
-      width: 66px;
-      height: 96px;
+      width: clamp(38px, 6vw, 64px);
+      height: clamp(54px, 8.8vw, 92px);
       background: #fff;
-      border-radius: 8px;
+      border-radius: 7px;
       border: 1px solid #bbb;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 5px;
+      padding: 4px;
       font-weight: bold;
-      box-shadow: 3px 4px 10px rgba(0,0,0,0.5);
     }
-    .card.sm { width: 48px; height: 70px; padding: 3px; }
+    .card.sm { width: clamp(28px, 4.4vw, 46px); height: clamp(40px, 6.4vw, 66px); padding: 2px; }
     .card.red { color: #d62828; }
-    .card.black { color: #111111; }
+    .card.black { color: #111; }
     .card.back {
-      background: repeating-linear-gradient(45deg, #2c3e50, #2c3e50 7px, #34495e 7px, #34495e 14px);
+      background: repeating-linear-gradient(45deg, #2c3e50, #2c3e50 6px, #34495e 6px, #34495e 12px);
       border-color: #fff;
     }
-    .card-top { text-align: left; font-size: 15px; line-height: 1; }
-    .card.sm .card-top { font-size: 12px; }
-    .card-center { font-size: 32px; line-height: 1; }
-    .card.sm .card-center { font-size: 22px; }
+    .card-top { text-align: left; font-size: clamp(10px, 1.5vw, 15px); line-height: 1; }
+    .card-center { font-size: clamp(16px, 3vw, 30px); line-height: 1; }
+    .card.sm .card-center { font-size: clamp(13px, 2.1vw, 21px); }
 
     .player-seat {
       position: absolute;
       transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.82);
-      border: 2px solid rgba(255,255,255,0.28);
-      border-radius: 14px;
-      padding: 10px 12px;
-      width: 174px;
+      background: rgba(0,0,0,0.85);
+      border: 2px solid rgba(255,255,255,0.3);
+      border-radius: 12px;
+      padding: 6px 8px;
+      width: clamp(104px, 16vw, 170px);
     }
-    .player-seat.turn { border-color: #f1c40f; box-shadow: 0 0 22px #f1c40f; }
+    .player-seat.turn { border-color: #f1c40f; box-shadow: 0 0 18px #f1c40f; }
     .player-seat.folded { opacity: 0.45; }
 
     .head-timer {
       position: absolute;
-      top: -32px;
+      top: -24px;
       left: 50%;
       transform: translateX(-50%);
       background: #e74c3c;
       color: #fff;
       font-weight: bold;
-      font-size: 15px;
-      padding: 3px 14px;
-      border-radius: 14px;
-      border: 2px solid #fff;
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 12px;
+      border: 1px solid #fff;
       white-space: nowrap;
     }
-    .badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 5px; color: #fff; font-weight: bold; }
+    .badge { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 4px; color: #fff; font-weight: bold; }
     .badge.d { background: #e67e22; }
     .badge.sb { background: #2980b9; }
     .badge.bb { background: #c0392b; }
-
-    .gain-pill {
-      display: inline-block;
-      margin-top: 4px;
-      background: #27ae60;
-      color: #fff;
-      font-size: 12px;
-      font-weight: bold;
-      padding: 2px 8px;
-      border-radius: 999px;
-    }
+    .gain-pill { display: inline-block; margin-top: 2px; background: #27ae60; color: #fff; font-size: 11px; font-weight: bold; padding: 1px 7px; border-radius: 999px; }
 
     .winner-banner {
       background: linear-gradient(90deg, #b7950b, #f9e79f, #b7950b);
       color: #111;
       font-weight: 800;
-      padding: 12px 18px;
-      border-radius: 12px;
-      margin-top: 12px;
-      font-size: 20px;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+      padding: 8px 14px;
+      border-radius: 10px;
+      margin-top: 8px;
+      font-size: clamp(13px, 2.2vw, 19px);
     }
 
     .bottom-grid {
       display: grid;
-      grid-template-columns: 1fr 340px;
-      gap: 14px;
-      max-width: 1180px;
-      margin: 14px auto;
+      grid-template-columns: 1fr 320px;
+      gap: 12px;
+      max-width: 1160px;
+      margin: 10px auto;
       align-items: start;
     }
     @media (max-width: 900px) { .bottom-grid { grid-template-columns: 1fr; } }
 
-    .action-bar {
-      background: rgba(0,0,0,0.72);
-      border: 1px solid rgba(255,255,255,0.14);
-      border-radius: 14px;
-      padding: 18px;
-    }
-    .slider-wrap { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; flex-wrap: wrap; }
-    #raiseSlider { width: 280px; cursor: pointer; }
-    .raise-display { font-size: 22px; font-weight: bold; color: #f1c40f; min-width: 72px; }
-    .quick-bets button { background: #2c3e50; color: #fff; padding: 8px 14px; font-size: 14px; }
-    .action-buttons button { padding: 12px 20px; font-size: 16px; }
+    .action-bar { background: rgba(0,0,0,0.76); border-radius: 14px; padding: 14px; }
+    .slider-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+    #raiseSlider { width: min(300px, 78vw); height: 28px; cursor: pointer; }
+    .raise-display { font-size: 20px; font-weight: bold; color: #f1c40f; min-width: 64px; }
+    .quick-bets button { background: #2c3e50; color: #fff; padding: 10px 14px; font-size: 14px; }
+    .action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .action-buttons button { flex: 1 1 140px; padding: 14px 16px; font-size: 16px; }
 
-    .history-box {
-      background: rgba(0,0,0,0.72);
-      border: 1px solid rgba(212,175,55,0.35);
-      border-radius: 14px;
-      padding: 14px 16px;
-      text-align: left;
-      font-size: 14px;
-    }
-    .history-box h4 { margin: 0 0 8px; color: #f1c40f; font-size: 16px; }
-    .history-item { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .history-box { background: rgba(0,0,0,0.76); border: 1px solid rgba(212,175,55,0.35); border-radius: 14px; padding: 12px 14px; text-align: left; font-size: 14px; }
+    .history-box h4 { margin: 0 0 8px; color: #f1c40f; }
+    .history-item { padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
     .history-item:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
 
   <div id="loginView" class="login-box">
-    <h2 style="margin-top:0; font-size:28px;">เข้าห้อง Poker</h2>
-    <p style="font-size:15px; color:#d5e8de;">Admin: ADMIN-001 | ผู้เล่น: P01 - P09</p>
-    <input id="codeInput" type="password" placeholder="กรอกรหัสเข้าห้อง" style="width:240px;" />
+    <h2 style="margin-top:0;">เข้าห้อง Poker</h2>
+    <p style="font-size:14px; color:#d5e8de;">Admin: ADMIN-001 | ผู้เล่น: P01 - P09</p>
+    <input id="codeInput" type="password" placeholder="กรอกรหัสเข้าห้อง" style="width:100%; max-width:260px;" />
     <br/>
-    <button onclick="login()" style="width:240px; padding:12px; font-size:17px;">เข้าสู่ห้อง</button>
-    <div id="loginError" class="msg" style="margin-top:12px;"></div>
+    <button onclick="login()" style="width:100%; max-width:260px; padding:12px;">เข้าสู่ห้อง</button>
+    <div id="loginError" class="msg"></div>
   </div>
 
   <div id="gameView" class="hidden">
     <div class="top-header">โต๊ะ Poker ส่วนตัว | คุณคือ: <span id="myName"></span></div>
     <div id="sysMsg" class="msg"></div>
 
-    <div id="adminPanel" class="admin-panel hidden">
-      <strong>แผง Admin:</strong>
-      เริ่มใน(วิ) <input id="setCountdown" type="number" value="5" />
-      เวลาเทิร์น(วิ) <input id="setTurnTime" type="number" value="20" />
-      งบเริ่มตา <input id="setStartChips" type="number" value="1000" style="width:96px;" />
-      SB <input id="setSB" type="number" value="10" style="width:72px;" />
-      BB <input id="setBB" type="number" value="20" style="width:72px;" />
-      เพิ่ม Blind ทุก(ตา) <input id="setRounds" type="number" value="2" style="width:68px;" />
-      <button onclick="saveSettings()">บันทึกตั้งค่า</button>
-      <button onclick="startGame()">เริ่มเกม (Start)</button>
-      <button class="reset" onclick="resetGame()">Reset เกมใหม่</button>
-      <button id="peekBtn" class="peek" onclick="togglePeek()">ดูไพ่ทุกคน: ปิด</button>
-    </div>
+    <details id="adminDetails" class="admin-wrap hidden" open>
+      <summary>แผงควบคุม Admin (กดพับ/เปิดบนมือถือ)</summary>
+      <div class="admin-panel">
+        เริ่มใน <input id="setCountdown" type="number" value="5" />
+        เทิร์น(วิ) <input id="setTurnTime" type="number" value="20" />
+        งบเริ่ม <input id="setStartChips" type="number" value="1000" />
+        SB <input id="setSB" type="number" value="10" style="width:62px;" />
+        BB <input id="setBB" type="number" value="20" style="width:62px;" />
+        เพิ่มทุก(ตา) <input id="setRounds" type="number" value="2" style="width:58px;" />
+        <label style="font-size:13px;"><input id="setEndOnZero" type="checkbox" checked /> จบเกมเมื่อมีคนชิป 0</label>
+        <button onclick="saveSettings()">บันทึกตั้งค่า</button>
+        <button onclick="startGame()">เริ่มเกมใหม่ (Start)</button>
+        <button class="reset" onclick="resetGame()">Reset เกมใหม่</button>
+        <button id="peekBtn" class="peek" onclick="togglePeek()">ดูไพ่ทุกคน: ปิด</button>
+      </div>
+    </details>
 
-    <div id="tableWrapper" class="table-wrapper">
+    <div class="table-wrapper">
       <div class="center-board">
         <div class="meta-line">
-          สถานะ: <strong id="phaseText">LOBBY</strong> |
-          งบเริ่มตา: <strong id="startChipsText">1000</strong> |
+          <strong id="phaseText">LOBBY</strong> |
+          งบ: <strong id="startChipsText">1000</strong> |
           Blind: <strong id="blindText">10/20</strong> |
-          ตาที่: <strong id="roundText">0</strong>
+          ตา: <strong id="roundText">0</strong>
         </div>
         <br/>
         <div class="pot-badge">กองกลาง (Pot): <span id="potText">0</span></div>
-        <div id="countdownDisplay" style="font-size:24px; color:#f1c40f; font-weight:bold; margin-bottom:6px;"></div>
+        <div id="countdownDisplay" style="font-size:20px; color:#f1c40f; font-weight:bold;"></div>
         <div id="communityCards" class="cards-row"></div>
         <div id="winnerBanner" class="winner-banner hidden"></div>
       </div>
@@ -277,7 +263,7 @@
           <button onclick="setQuickBet('allin')">All-in</button>
         </div>
         <div class="slider-wrap">
-          <span>ยอดเกทับ:</span>
+          <span>เกทับ:</span>
           <input id="raiseSlider" type="range" min="20" max="1000" step="10" value="40" oninput="syncBet(this.value)" />
           <span id="raiseAmountText" class="raise-display">40</span>
           <input id="raiseInput" type="number" value="40" oninput="syncBet(this.value)" />
@@ -312,7 +298,11 @@
         document.getElementById('loginView').classList.add('hidden');
         document.getElementById('gameView').classList.remove('hidden');
         document.getElementById('myName').innerText = res.username + (res.role === 'admin' ? ' (Admin)' : '');
-        if (res.role === 'admin') document.getElementById('adminPanel').classList.remove('hidden');
+        if (res.role === 'admin') {
+          const el = document.getElementById('adminDetails');
+          el.classList.remove('hidden');
+          if (window.innerWidth < 768) el.removeAttribute('open');
+        }
       });
     }
 
@@ -335,7 +325,8 @@
         smallBlind: document.getElementById('setSB').value,
         bigBlind: document.getElementById('setBB').value,
         increaseEveryRounds: document.getElementById('setRounds').value,
-        blindMultiplier: 2
+        blindMultiplier: 2,
+        endOnZeroChips: document.getElementById('setEndOnZero').checked
       });
     }
 
@@ -389,7 +380,9 @@
       const banner = document.getElementById('winnerBanner');
       if (state.winnerBanner) {
         banner.classList.remove('hidden');
-        banner.innerText = `ตาที่ ${state.winnerBanner.round} ผู้ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) รับ Pot +${state.winnerBanner.share}`;
+        banner.innerText = state.winnerBanner.isGameOver
+          ? `จบเกม! แชมป์โต๊ะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) — กดเริ่มเกมใหม่เพื่อเล่นต่อ`
+          : `ตาที่ ${state.winnerBanner.round} ผู้ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) รับ Pot +${state.winnerBanner.share}`;
       } else {
         banner.classList.add('hidden');
       }
@@ -405,24 +398,28 @@
 
       const seatsLayer = document.getElementById('seatsLayer');
       const count = state.players.length || 1;
+      const isNarrow = window.innerWidth < 768;
+      const rx = isNarrow ? 39 : 42;
+      const ry = isNarrow ? 38 : 40;
+
       seatsLayer.innerHTML = state.players.map((p, idx) => {
         const angle = (idx / count) * (Math.PI * 2) - Math.PI / 2;
-        const leftPct = 50 + Math.cos(angle) * 42;
-        const topPct = 50 + Math.sin(angle) * 40;
+        const leftPct = 50 + Math.cos(angle) * rx;
+        const topPct = 50 + Math.sin(angle) * ry;
         const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand) ? p.adminPeekHand : p.hand;
 
         return `
           <div class="player-seat ${p.isTurn ? 'turn' : ''} ${p.folded ? 'folded' : ''}" style="left:${leftPct}%; top:${topPct}%;">
             ${p.isTurn ? `<div class="head-timer">⏱ ${state.turnRemaining}s</div>` : ''}
-            <div style="font-size:15px;">
+            <div style="font-size:13px;">
               <strong>${p.username}</strong>
               ${p.isDealer ? '<span class="badge d">D</span>' : ''}
               ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
               ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
             </div>
-            <div style="font-size:13px; color:#f1c40f; margin:3px 0;">ชิป: ${p.chips} | ลง: ${p.bet}</div>
+            <div style="font-size:12px; color:#f1c40f;">ชิป: ${p.chips} | ลง: ${p.bet}</div>
             ${p.lastGain > 0 ? `<div class="gain-pill">+${p.lastGain}</div>` : ''}
-            <div class="cards-row" style="min-height:70px; margin-top:4px;">${showCards.map(c => renderCard(c, true)).join('')}</div>
+            <div class="cards-row" style="min-height:42px; margin-top:3px;">${showCards.map(c => renderCard(c, true)).join('')}</div>
           </div>
         `;
       }).join('');
