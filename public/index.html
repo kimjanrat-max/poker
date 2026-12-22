@@ -141,7 +141,7 @@
       border: 2px solid rgba(255,255,255,0.28);
       border-radius: 14px;
       padding: 10px 12px;
-      width: 168px;
+      width: 174px;
     }
     .player-seat.turn { border-color: #f1c40f; box-shadow: 0 0 22px #f1c40f; }
     .player-seat.folded { opacity: 0.45; }
@@ -165,6 +165,17 @@
     .badge.sb { background: #2980b9; }
     .badge.bb { background: #c0392b; }
 
+    .gain-pill {
+      display: inline-block;
+      margin-top: 4px;
+      background: #27ae60;
+      color: #fff;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
     .winner-banner {
       background: linear-gradient(90deg, #b7950b, #f9e79f, #b7950b);
       color: #111;
@@ -178,7 +189,7 @@
 
     .bottom-grid {
       display: grid;
-      grid-template-columns: 1fr 320px;
+      grid-template-columns: 1fr 340px;
       gap: 14px;
       max-width: 1180px;
       margin: 14px auto;
@@ -329,7 +340,12 @@
     }
 
     function startGame() { socket.emit('adminStartGame'); }
-    function resetGame() { socket.emit('adminResetGame'); }
+
+    function resetGame() {
+      document.getElementById('winnerHistory').innerHTML = 'ยังไม่มีผลการแข่งขัน';
+      document.getElementById('winnerBanner').classList.add('hidden');
+      socket.emit('adminResetGame');
+    }
 
     function togglePeek() {
       adminPeek = !adminPeek;
@@ -373,7 +389,7 @@
       const banner = document.getElementById('winnerBanner');
       if (state.winnerBanner) {
         banner.classList.remove('hidden');
-        banner.innerText = `ตาที่ ${state.winnerBanner.round} ผู้ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) กวาด Pot ${state.winnerBanner.share} ชิป`;
+        banner.innerText = `ตาที่ ${state.winnerBanner.round} ผู้ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) รับ Pot +${state.winnerBanner.share}`;
       } else {
         banner.classList.add('hidden');
       }
@@ -404,7 +420,8 @@
               ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
               ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
             </div>
-            <div style="font-size:13px; color:#f1c40f; margin:3px 0;">งบเหลือ: ${p.chips} | ลง: ${p.bet}</div>
+            <div style="font-size:13px; color:#f1c40f; margin:3px 0;">ชิป: ${p.chips} | ลง: ${p.bet}</div>
+            ${p.lastGain > 0 ? `<div class="gain-pill">+${p.lastGain}</div>` : ''}
             <div class="cards-row" style="min-height:70px; margin-top:4px;">${showCards.map(c => renderCard(c, true)).join('')}</div>
           </div>
         `;
