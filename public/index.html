@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Private Poker Room</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      background: #102a1d;
+      color: #fff;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    .hidden { display: none !important; }
+    .login-box {
+      max-width: 340px;
+      margin: 100px auto;
+      background: #183d2b;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    input, button {
+      padding: 10px 14px;
+      border-radius: 6px;
+      border: none;
+      font-size: 15px;
+      margin: 5px;
+    }
+    button {
+      background: #d4af37;
+      color: #111;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #f0ca4f; }
+    button.danger { background: #c0392b; color: #fff; }
+    button.peek { background: #8e44ad; color: #fff; }
+    .table-area {
+      background: radial-gradient(circle, #1f6b43 0%, #0f3b24 100%);
+      border: 10px solid #4a2e19;
+      border-radius: 40px;
+      padding: 25px;
+      max-width: 1000px;
+      margin: 20px auto;
+      box-shadow: inset 0 0 30px rgba(0,0,0,0.5);
+    }
+    .cards-row {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin: 15px 0;
+      min-height: 92px;
+    }
+    .card {
+      width: 62px;
+      height: 88px;
+      background: #fff;
+      border-radius: 8px;
+      border: 2px solid #ccc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 5px;
+      box-sizing: border-box;
+      font-weight: bold;
+      box-shadow: 2px 3px 8px rgba(0,0,0,0.4);
+    }
+    .card.red { color: #d62828; }
+    .card.black { color: #111111; }
+    .card.back {
+      background: repeating-linear-gradient(45deg, #2c3e50, #2c3e50 8px, #34495e 8px, #34495e 16px);
+      border-color: #fff;
+    }
+    .card-top { text-align: left; font-size: 16px; line-height: 1; }
+    .card-center { font-size: 32px; line-height: 1; }
+    .players-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .player-seat {
+      background: rgba(0,0,0,0.45);
+      border: 2px solid rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 12px;
+      min-width: 150px;
+    }
+    .player-seat.turn { border-color: #f1c40f; box-shadow: 0 0 12px #f1c40f; }
+    .player-seat.folded { opacity: 0.45; }
+    .admin-panel {
+      background: rgba(0,0,0,0.55);
+      border: 1px solid #d4af37;
+      border-radius: 10px;
+      padding: 15px;
+      max-width: 1000px;
+      margin: 10px auto;
+    }
+    .action-bar {
+      background: rgba(0,0,0,0.6);
+      border-radius: 12px;
+      padding: 15px;
+      max-width: 650px;
+      margin: 15px auto;
+    }
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin: 10px 0;
+    }
+    #raiseSlider {
+      width: 240px;
+      cursor: pointer;
+    }
+    .raise-display {
+      font-size: 20px;
+      font-weight: bold;
+      color: #f1c40f;
+      min-width: 80px;
+    }
+    .quick-bets button {
+      background: #2c3e50;
+      color: #fff;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    .quick-bets button:hover {
+      background: #34495e;
+    }
+    .badge {
+      background: #e67e22;
+      color: #fff;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-left: 4px;
+    }
+    .msg { color: #f1c40f; font-weight: bold; min-height: 22px; }
+  </style>
+</head>
+<body>
+
+  <!-- หน้าเข้าสู่ระบบ -->
+  <div id="loginView" class="login-box">
+    <h2>เข้าห้อง Poker</h2>
+    <p style="font-size:13px; color:#ccc;">ตัวอย่างรหัส: ADMIN-001, P01 - P09</p>
+    <input id="codeInput" type="password" placeholder="กรอกรหัสเข้าห้อง" />
+    <br/>
+    <button onclick="login()">เข้าสู่ห้อง</button>
+    <div id="loginError" class="msg" style="margin-top:10px;"></div>
+  </div>
+
+  <!-- หน้าเกมหลัก -->
+  <div id="gameView" class="hidden">
+    <h2>โต๊ะ Poker ส่วนตัว | ผู้เล่น: <span id="myName"></span></h2>
+    <div id="sysMsg" class="msg"></div>
+
+    <!-- แผงควบคุมเฉพาะ Admin -->
+    <div id="adminPanel" class="admin-panel hidden">
+      <strong>แผงควบคุม Admin:</strong>
+      นับถอยหลัง(วิ) <input id="setCountdown" type="number" value="5" style="width:55px" />
+      SB <input id="setSB" type="number" value="10" style="width:60px" />
+      BB <input id="setBB" type="number" value="20" style="width:60px" />
+      เพิ่ม Blind ทุก(รอบ) <input id="setRounds" type="number" value="1" style="width:50px" />
+      <button onclick="saveSettings()">บันทึกตั้งค่า</button>
+      <br/>
+      <button onclick="startGame()">เริ่มเกม (Start)</button>
+      <button onclick="nextPhase()">เปิดไพ่รอบถัดไป / มือใหม่</button>
+      <button id="peekBtn" class="peek" onclick="togglePeek()">เปิดดูไพ่ทุกคน: ปิด</button>
+    </div>
+
+    <!-- โต๊ะเกม -->
+    <div class="table-area">
+      <div>
+        สถานะ: <strong id="phaseText">LOBBY</strong> |
+        กองกลาง (Pot): <strong id="potText">0</strong> |
+        Blind ปัจจุบัน: <strong id="blindText">10/20</strong> |
+        รอบที่: <strong id="roundText">0</strong>
+      </div>
+      <div id="countdownDisplay" style="font-size:28px; color:#f1c40f; font-weight:bold;"></div>
+
+      <h3>ไพ่กองกลาง (ทุกคนเห็นพร้อมกัน)</h3>
+      <div id="communityCards" class="cards-row"></div>
+
+      <!-- ที่นั่งผู้เล่น -->
+      <div id="playersGrid" class="players-grid"></div>
+    </div>
+
+    <!-- แถบปุ่มแอคชันและแถบเลื่อนเดิมพัน -->
+    <div class="action-bar">
+      <div class="quick-bets">
+        <button onclick="setQuickBet('min')">Min</button>
+        <button onclick="setQuickBet('half')">1/2 Pot</button>
+        <button onclick="setQuickBet('pot')">Pot</button>
+        <button onclick="setQuickBet('allin')">All-in</button>
+      </div>
+
+      <div class="slider-wrap">
+        <span>เดิมพัน:</span>
+        <input id="raiseSlider" type="range" min="20" max="1000" step="10" value="40" oninput="syncBet(this.value)" />
+        <span id="raiseAmountText" class="raise-display">40</span>
+        <input id="raiseInput" type="number" value="40" style="width:80px;" oninput="syncBet(this.value)" />
+      </div>
+
+      <div>
+        <button class="danger" onclick="sendAction('fold')">หมอบ (Fold)</button>
+        <button onclick="sendAction('call')">ตาม / ผ่าน (Call/Check)</button>
+        <button style="background:#27ae60; color:#fff;" onclick="sendAction('raise')">
+          เกทับ (Raise <span id="btnRaiseVal">40</span>)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let adminPeek = false;
+    let betLimits = { min: 20, max: 1000, pot: 0 };
+
+    function login() {
+      const code = document.getElementById('codeInput').value;
+      socket.emit('login', code, (res) => {
+        if (!res.ok) {
+          document.getElementById('loginError').innerText = res.message;
+          return;
+        }
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('gameView').classList.remove('hidden');
+        document.getElementById('myName').innerText = res.username + (res.role === 'admin' ? ' (Admin)' : '');
+        if (res.role === 'admin') {
+          document.getElementById('adminPanel').classList.remove('hidden');
+        }
+      });
+    }
+
+    function renderCard(card) {
+      if (card === 'hidden') return `<div class="card back"></div>`;
+      return `
+        <div class="card ${card.color}">
+          <div class="card-top">${card.rank}${card.suit}</div>
+          <div class="card-center">${card.suit}</div>
+        </div>
+      `;
+    }
+
+    function saveSettings() {
+      socket.emit('adminUpdateSettings', {
+        countdownSec: document.getElementById('setCountdown').value,
+        smallBlind: document.getElementById('setSB').value,
+        bigBlind: document.getElementById('setBB').value,
+        increaseEveryRounds: document.getElementById('setRounds').value,
+        blindMultiplier: 2
+      });
+    }
+
+    function startGame() { socket.emit('adminStartGame'); }
+    function nextPhase() { socket.emit('adminNextPhase'); }
+
+    function togglePeek() {
+      adminPeek = !adminPeek;
+      document.getElementById('peekBtn').innerText = `เปิดดูไพ่ทุกคน: ${adminPeek ? 'เปิด' : 'ปิด'}`;
+      if (window.lastState) renderState(window.lastState);
+    }
+
+    function syncBet(val) {
+      let num = parseInt(val) || betLimits.min;
+      if (num < betLimits.min) num = betLimits.min;
+      if (num > betLimits.max) num = betLimits.max;
+
+      document.getElementById('raiseSlider').value = num;
+      document.getElementById('raiseInput').value = num;
+      document.getElementById('raiseAmountText').innerText = num;
+      document.getElementById('btnRaiseVal').innerText = num;
+    }
+
+    function setQuickBet(type) {
+      if (type === 'min') syncBet(betLimits.min);
+      else if (type === 'half') syncBet(Math.round(betLimits.pot / 2));
+      else if (type === 'pot') syncBet(betLimits.pot);
+      else if (type === 'allin') syncBet(betLimits.max);
+    }
+
+    function sendAction(action) {
+      const amount = document.getElementById('raiseInput').value;
+      socket.emit('playerAction', { action, amount });
+    }
+
+    function renderState(state) {
+      window.lastState = state;
+      document.getElementById('phaseText').innerText = state.phase.toUpperCase();
+      document.getElementById('potText').innerText = state.pot;
+      document.getElementById('blindText').innerText = `${state.settings.smallBlind}/${state.settings.bigBlind}`;
+      document.getElementById('roundText').innerText = state.roundCount;
+      document.getElementById('countdownDisplay').innerText =
+        state.phase === 'countdown' ? `เริ่มเกมใน ${state.countdownRemaining} วินาที...` : '';
+
+      // ไพ่กองกลาง (ทุกคนเห็นเหมือนกัน)
+      document.getElementById('communityCards').innerHTML = state.communityCards.map(renderCard).join('');
+
+      // ที่นั่งผู้เล่น
+      const grid = document.getElementById('playersGrid');
+      grid.innerHTML = state.players.map((p) => {
+        const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand)
+          ? p.adminPeekHand
+          : p.hand;
+        return `
+          <div class="player-seat ${p.isTurn ? 'turn' : ''} ${p.folded ? 'folded' : ''}">
+            <div>
+              <strong>${p.username}</strong>
+              ${p.isDealer ? '<span class="badge">D</span>' : ''}
+            </div>
+            <div style="font-size:13px; color:#ccc;">ชิป: ${p.chips} | ลงไป: ${p.bet}</div>
+            <div class="cards-row" style="min-height:90px;">
+              ${showCards.map(renderCard).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // อัปเดตช่วงแถบเลื่อนเดิมพันตามชิปจริงของผู้เล่น
+      const me = state.players.find((p) => p.isSelf);
+      if (me) {
+        const maxBet = me.chips + me.bet;
+        const minBet = Math.min(maxBet, state.currentBet + state.settings.bigBlind);
+        betLimits = { min: minBet, max: maxBet, pot: state.pot };
+
+        const slider = document.getElementById('raiseSlider');
+        slider.min = minBet;
+        slider.max = maxBet;
+        slider.step = Math.max(1, state.settings.smallBlind);
+
+        const currentVal = parseInt(document.getElementById('raiseInput').value) || minBet;
+        syncBet(currentVal);
+      }
+    }
+
+    socket.on('stateUpdate', renderState);
+    socket.on('systemMessage', (msg) => {
+      document.getElementById('sysMsg').innerText = msg;
+      setTimeout(() => { document.getElementById('sysMsg').innerText = ''; }, 4000);
+    });
+  </script>
+</body>
+</html>
