@@ -37,27 +37,27 @@ const RANK_VALUE = {
 
 let gameState = {
   phase: 'lobby', // lobby, countdown, preflop, flop, turn, river, showdown
-  players: [],    // { socketId, username, role, chips, hand, bet, totalBet, folded, acted, allIn }
+  players: [],    // { socketId, username, role, chips, hand, bet, folded, acted, allIn }
   deck: [],
   communityCards: [],
   pot: 0,
   currentBet: 0,
-  dealerIndex: 0,
+  dealerIndex: -1,
   sbIndex: -1,
   bbIndex: -1,
   turnIndex: -1,
   roundCount: 0,
   turnRemaining: 0,
   countdownRemaining: 0,
-  winnerBanner: null, // { winners: [], handName, amount }
+  winnerBanner: null, // { winners: [], handName, amount, share }
   settings: {
     countdownSec: 5,
     turnTimeSec: 20,
+    startingChips: 500, // Admin กำหนดเงินเริ่มตาได้
     smallBlind: 10,
     bigBlind: 20,
     increaseEveryRounds: 2,
-    blindMultiplier: 2,
-    startingChips: 1000
+    blindMultiplier: 2
   }
 };
 
@@ -234,12 +234,10 @@ function startTurnTimer() {
 
 function startNewHand() {
   clearAllTimers();
-  // ดึงผู้เล่นที่มีชิปเหลือ > 0 ถ้าเหลือน้อยกว่า 2 คนให้กลับ Lobby
-  const funded = gameState.players.filter(p => p.chips > 0);
-  if (funded.length < 2) {
+  const n = gameState.players.length;
+  if (n < 2) {
     gameState.phase = 'lobby';
     gameState.winnerBanner = null;
-    io.emit('systemMessage', 'ผู้เล่นที่มีชิปเหลือไม่ถึง 2 คน กรุณาให้ Admin กดเติมชิป');
     broadcastState();
     return;
   }
@@ -250,46 +248,26 @@ function startNewHand() {
   gameState.winnerBanner = null;
   gameState.phase = 'preflop';
 
-  // เลื่อน Dealer ไปคนที่มีชิป
-  const n = gameState.players.length;
-  do {
-    gameState.dealerIndex = (gameState.dealerIndex + 1) % n;
-  } while (gameState.players[gameState.dealerIndex].chips <= 0);
-
-  if (gameState.dealerIndex === 0 && gameState.roundCount > 0) {
-    // ครบ 1 รอบโต๊ะ
-  }
+  // เริ่มตาใหม่: แจกงบตั้งต้นตามที่ Admin กำหนด (ไม่บวกสะสมข้ามตา)
+  const startChips = gameState.settings.startingChips;
+  gameState.dealerIndex = (gameState.dealerIndex + 1) % n;
 
   gameState.players.forEach((p) => {
-    if (p.chips > 0) {
-      p.hand = [gameState.deck.pop(), gameState.deck.pop()];
-      p.folded = false;
-      p.allIn = false;
-    } else {
-      p.hand = [];
-      p.folded = true;
-      p.allIn = false;
-    }
+    p.chips = startChips;
+    p.hand = [gameState.deck.pop(), gameState.deck.pop()];
     p.bet = 0;
+    p.folded = false;
     p.acted = false;
+    p.allIn = false;
   });
 
-  // หา SB และ BB
-  const findNextFunded = (fromIdx) => {
-    let idx = fromIdx;
-    for (let i = 0; i < n; i++) {
-      idx = (idx + 1) % n;
-      if (!gameState.players[idx].folded) return idx;
-    }
-    return fromIdx;
-  };
-
-  if (funded.length === 2) {
+  const nextIdx = (fromIdx) => (fromIdx + 1) % n;
+  if (n === 2) {
     gameState.sbIndex = gameState.dealerIndex;
-    gameState.bbIndex = findNextFunded(gameState.sbIndex);
+    gameState.bbIndex = nextIdx(gameState.sbIndex);
   } else {
-    gameState.sbIndex = findNextFunded(gameState.dealerIndex);
-    gameState.bbIndex = findNextFunded(gameState.sbIndex);
+    gameState.sbIndex = nextIdx(gameState.dealerIndex);
+    gameState.bbIndex = nextIdx(gameState.sbIndex);
   }
 
   const sbPlayer = gameState.players[gameState.sbIndex];
@@ -307,8 +285,8 @@ function startNewHand() {
 
   gameState.pot = sbPay + bbPay;
   gameState.currentBet = Math.max(sbPay, bbPay);
+  gameState.turnIndex = nextIdx(gameState.bbIndex);
 
-  gameState.turnIndex = findNextFunded(gameState.bbIndex);
   startTurnTimer();
 }
 
@@ -319,12 +297,12 @@ function finishHandWithWinners(winnerIndices, handName) {
 
   const potTotal = gameState.pot;
   const share = Math.floor(potTotal / winnerIndices.length);
-  let remainder = potTotal % winnerIndices.length;
+  const winnerNames = winnerIndices.map(idx => gameState.players[idx].username);
 
-  const winnerNames = winnerIndices.map((idx, i) => {
-    const gain = share + (i === 0 ? remainder : 0);
-    gameState.players[idx].chips += gain;
-    return gameState.players[idx].username;
+  // จบตาแบบล้างงบทุกคนเป็น 0 เพื่อไม่ให้เงินบวกสะสมข้ามตา
+  gameState.players.forEach((p) => {
+    p.chips = 0;
+    p.bet = 0;
   });
 
   gameState.winnerBanner = {
@@ -335,7 +313,6 @@ function finishHandWithWinners(winnerIndices, handName) {
   };
   gameState.pot = 0;
 
-  // นับรอบและเพิ่ม Blind เมื่อครบ
   gameState.roundCount += 1;
   if (gameState.roundCount % gameState.settings.increaseEveryRounds === 0) {
     gameState.settings.smallBlind *= gameState.settings.blindMultiplier;
@@ -345,7 +322,7 @@ function finishHandWithWinners(winnerIndices, handName) {
 
   broadcastState();
 
-  // เริ่มมือใหม่อัตโนมัติใน 6 วินาที
+  // เริ่มตาใหม่ด้วยงบเริ่มต้นที่ Admin ตั้งไว้
   autoNextHandle = setTimeout(() => {
     startNewHand();
   }, 6000);
@@ -368,7 +345,6 @@ function advancePhase() {
     gameState.communityCards.push(gameState.deck.pop());
     gameState.phase = 'river';
   } else if (gameState.phase === 'river') {
-    // Showdown ตัดสินผู้ชนะจากไพ่ 7 ใบ
     const contenders = activeNonFoldedIndices();
     let bestScore = null;
     let winners = [];
@@ -385,7 +361,6 @@ function advancePhase() {
     return finishHandWithWinners(winners, bestScore ? bestScore.name : 'Winner');
   }
 
-  // ถ้าเหลือคนที่ไม่ All-in <= 1 คน ให้เปิดไพ่ต่อไปอัตโนมัติจน Showdown
   if (canActIndices().length <= 1) {
     gameState.turnIndex = -1;
     broadcastState();
@@ -393,7 +368,6 @@ function advancePhase() {
     return;
   }
 
-  // หาคนแรกหลัง Dealer ที่ยังไม่หมอบและไม่ All-in
   const n = gameState.players.length;
   let nextIdx = gameState.dealerIndex;
   for (let i = 0; i < n; i++) {
@@ -433,7 +407,6 @@ function handleAction(socketId, action, amount) {
     gameState.pot += pay;
     if (currentPlayer.bet > gameState.currentBet) {
       gameState.currentBet = currentPlayer.bet;
-      // คนอื่นต้องตัดสินใจใหม่อีกรอบ
       gameState.players.forEach((p) => {
         if (p.socketId !== currentPlayer.socketId && !p.folded && !p.allIn) {
           p.acted = false;
@@ -444,13 +417,11 @@ function handleAction(socketId, action, amount) {
     currentPlayer.acted = true;
   }
 
-  // เช็กว่าเหลือผู้เล่นแค่ 1 คนหรือไม่
   const survivors = activeNonFoldedIndices();
   if (survivors.length === 1) {
     return finishHandWithWinners(survivors, 'คู่แข่งหมอบทั้งหมด');
   }
 
-  // เช็กว่าทุกคนที่ยังไม่หมอบ/All-in ลงเงินเท่ากันและเล่นครบแล้วหรือยัง
   const needToAct = canActIndices();
   const roundComplete = needToAct.every(
     (idx) => gameState.players[idx].acted && gameState.players[idx].bet === gameState.currentBet
@@ -464,7 +435,6 @@ function handleAction(socketId, action, amount) {
     return;
   }
 
-  // ย้ายเทิร์นไปคนถัดไปที่ยังไม่หมอบและไม่ All-in
   const n = gameState.players.length;
   let nextIdx = gameState.turnIndex;
   for (let i = 0; i < n; i++) {
@@ -510,10 +480,12 @@ io.on('connection', (socket) => {
 
     gameState.settings.countdownSec = Math.max(0, parseInt(s.countdownSec) || 5);
     gameState.settings.turnTimeSec = Math.max(5, parseInt(s.turnTimeSec) || 20);
+    gameState.settings.startingChips = Math.max(20, parseInt(s.startingChips) || 500);
     gameState.settings.smallBlind = Math.max(1, parseInt(s.smallBlind) || 10);
     gameState.settings.bigBlind = Math.max(2, parseInt(s.bigBlind) || 20);
     gameState.settings.increaseEveryRounds = Math.max(1, parseInt(s.increaseEveryRounds) || 2);
     gameState.settings.blindMultiplier = Math.max(2, parseInt(s.blindMultiplier) || 2);
+    io.emit('systemMessage', `อัปเดตงบเริ่มตาเป็น ${gameState.settings.startingChips} ชิป`);
     broadcastState();
   });
 
@@ -543,14 +515,6 @@ io.on('connection', (socket) => {
         broadcastState();
       }
     }, 1000);
-  });
-
-  socket.on('adminResetChips', () => {
-    const player = gameState.players.find((p) => p.socketId === socket.id);
-    if (!player || player.role !== 'admin') return;
-    gameState.players.forEach((p) => { p.chips = gameState.settings.startingChips; });
-    io.emit('systemMessage', `Admin รีเซ็ตชิปทุกคนเป็น ${gameState.settings.startingChips}`);
-    broadcastState();
   });
 
   socket.on('playerAction', ({ action, amount }) => {
