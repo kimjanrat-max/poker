@@ -10,13 +10,11 @@ const io = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ฟังก์ชันเข้ารหัส (Hash) รหัสเข้าห้องด้วย SHA-256
 function hashCode(code) {
   return crypto.createHash('sha256').update(code.trim()).digest('hex');
 }
 
-// 10 รหัสผูกกับ User (แก้รหัสผ่านจริงได้ตรงนี้)
-// ค่าเริ่มต้น: Admin = ADMIN-001 | ผู้เล่น = P01 ถึง P09
+// 10 รหัสเข้าห้อง (แก้รหัสผ่านจริงได้ตรงนี้)
 const USERS_CONFIG = [
   { username: 'Admin', role: 'admin', hash: hashCode('ADMIN-001') },
   { username: 'Player1', role: 'player', hash: hashCode('P01') },
@@ -30,37 +28,57 @@ const USERS_CONFIG = [
   { username: 'Player9', role: 'player', hash: hashCode('P09') }
 ];
 
-// สถานะห้องเกม
+const SUITS = ['♠', '♥', '♦', '♣'];
+const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const RANK_VALUE = {
+  '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8,
+  '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14
+};
+
 let gameState = {
   phase: 'lobby', // lobby, countdown, preflop, flop, turn, river, showdown
-  players: [],    // { socketId, username, role, chips, hand, bet, folded }
+  players: [],    // { socketId, username, role, chips, hand, bet, totalBet, folded, acted, allIn }
   deck: [],
   communityCards: [],
   pot: 0,
   currentBet: 0,
   dealerIndex: 0,
-  turnIndex: 0,
+  sbIndex: -1,
+  bbIndex: -1,
+  turnIndex: -1,
   roundCount: 0,
+  turnRemaining: 0,
+  countdownRemaining: 0,
+  winnerBanner: null, // { winners: [], handName, amount }
   settings: {
     countdownSec: 5,
+    turnTimeSec: 20,
     smallBlind: 10,
     bigBlind: 20,
-    increaseEveryRounds: 1,
-    blindMultiplier: 2
-  },
-  countdownTimer: null,
-  countdownRemaining: 0
+    increaseEveryRounds: 2,
+    blindMultiplier: 2,
+    startingChips: 1000
+  }
 };
 
-// สร้างสำรับไพ่มาตรฐาน 52 ใบ และสับด้วย Fisher-Yates Shuffle (ไม่ซ้ำ)
+let timerHandle = null;
+let autoNextHandle = null;
+
+function clearAllTimers() {
+  if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+  if (autoNextHandle) { clearTimeout(autoNextHandle); autoNextHandle = null; }
+}
+
 function createShuffledDeck() {
-  const suits = ['♠', '♥', '♦', '♣'];
-  const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
   const deck = [];
-  for (const suit of suits) {
-    for (const rank of ranks) {
-      const color = (suit === '♥' || suit === '♦') ? 'red' : 'black';
-      deck.push({ rank, suit, color });
+  for (const suit of SUITS) {
+    for (const rank of RANKS) {
+      deck.push({
+        rank,
+        suit,
+        val: RANK_VALUE[rank],
+        color: (suit === '♥' || suit === '♦') ? 'red' : 'black'
+      });
     }
   }
   for (let i = deck.length - 1; i > 0; i--) {
@@ -70,24 +88,93 @@ function createShuffledDeck() {
   return deck;
 }
 
-// ส่งสถานะห้องให้ทุกคนแยกตามสิทธิ์ (Admin Peek Mode ส่งเฉพาะ Admin)
+// ---------- Hand Evaluator (7 ใบ หา 5 ใบที่ดีที่สุด) ----------
+function getCombinations(arr, k) {
+  const res = [];
+  function helper(start, combo) {
+    if (combo.length === k) { res.push(combo.slice()); return; }
+    for (let i = start; i < arr.length; i++) {
+      combo.push(arr[i]);
+      helper(i + 1, combo);
+      combo.pop();
+    }
+  }
+  helper(0, []);
+  return res;
+}
+
+function scoreFiveCards(cards) {
+  const vals = cards.map(c => c.val).sort((a, b) => b - a);
+  const suits = cards.map(c => c.suit);
+  const isFlush = suits.every(s => s === suits[0]);
+
+  const uniqueVals = [...new Set(vals)];
+  let isStraight = false;
+  let straightHigh = 0;
+  if (uniqueVals.length === 5) {
+    if (uniqueVals[0] - uniqueVals[4] === 4) {
+      isStraight = true;
+      straightHigh = uniqueVals[0];
+    } else if (uniqueVals.join(',') === '14,5,4,3,2') {
+      isStraight = true;
+      straightHigh = 5;
+    }
+  }
+
+  const counts = {};
+  vals.forEach(v => { counts[v] = (counts[v] || 0) + 1; });
+  const groups = Object.entries(counts)
+    .map(([v, c]) => ({ val: Number(v), count: c }))
+    .sort((a, b) => b.count - a.count || b.val - a.val);
+
+  if (isStraight && isFlush) return { rank: 8, name: 'Straight Flush', tie: [straightHigh] };
+  if (groups[0].count === 4) return { rank: 7, name: 'Four of a Kind', tie: [groups[0].val, groups[1].val] };
+  if (groups[0].count === 3 && groups[1].count === 2) return { rank: 6, name: 'Full House', tie: [groups[0].val, groups[1].val] };
+  if (isFlush) return { rank: 5, name: 'Flush', tie: vals };
+  if (isStraight) return { rank: 4, name: 'Straight', tie: [straightHigh] };
+  if (groups[0].count === 3) return { rank: 3, name: 'Three of a Kind', tie: [groups[0].val, groups[1].val, groups[2].val] };
+  if (groups[0].count === 2 && groups[1].count === 2) return { rank: 2, name: 'Two Pair', tie: [groups[0].val, groups[1].val, groups[2].val] };
+  if (groups[0].count === 2) return { rank: 1, name: 'One Pair', tie: [groups[0].val, groups[1].val, groups[2].val, groups[3].val] };
+  return { rank: 0, name: 'High Card', tie: vals };
+}
+
+function compareScore(a, b) {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  for (let i = 0; i < Math.min(a.tie.length, b.tie.length); i++) {
+    if (a.tie[i] !== b.tie[i]) return a.tie[i] - b.tie[i];
+  }
+  return 0;
+}
+
+function evaluateBestHand(cards) {
+  const combos = getCombinations(cards, 5);
+  let best = null;
+  for (const combo of combos) {
+    const sc = scoreFiveCards(combo);
+    if (!best || compareScore(sc, best) > 0) best = sc;
+  }
+  return best;
+}
+
+// ---------- Broadcast ----------
 function broadcastState() {
   gameState.players.forEach((recipient) => {
     const isAdmin = recipient.role === 'admin';
-    const sanitizedPlayers = gameState.players.map((p) => {
+    const sanitizedPlayers = gameState.players.map((p, idx) => {
       const isSelf = p.socketId === recipient.socketId;
-      const showCards = isSelf || gameState.phase === 'showdown';
+      const showCards = isSelf || (gameState.phase === 'showdown' && !p.folded);
       return {
         username: p.username,
         role: p.role,
         chips: p.chips,
         bet: p.bet,
         folded: p.folded,
+        allIn: p.allIn,
         isSelf,
-        isTurn:
-          gameState.players[gameState.turnIndex]?.socketId === p.socketId &&
-          ['preflop', 'flop', 'turn', 'river'].includes(gameState.phase),
-        isDealer: gameState.players[gameState.dealerIndex]?.socketId === p.socketId,
+        isTurn: idx === gameState.turnIndex && ['preflop', 'flop', 'turn', 'river'].includes(gameState.phase),
+        isDealer: idx === gameState.dealerIndex,
+        isSB: idx === gameState.sbIndex,
+        isBB: idx === gameState.bbIndex,
         hand: showCards ? p.hand : (p.hand.length ? ['hidden', 'hidden'] : []),
         adminPeekHand: isAdmin ? p.hand : null
       };
@@ -95,12 +182,14 @@ function broadcastState() {
 
     io.to(recipient.socketId).emit('stateUpdate', {
       phase: gameState.phase,
-      communityCards: gameState.communityCards, // ทุกคนเห็นไพ่กองกลางเหมือนกัน
+      communityCards: gameState.communityCards,
       pot: gameState.pot,
       currentBet: gameState.currentBet,
       settings: gameState.settings,
       roundCount: gameState.roundCount,
+      turnRemaining: gameState.turnRemaining,
       countdownRemaining: gameState.countdownRemaining,
+      winnerBanner: gameState.winnerBanner,
       players: sanitizedPlayers,
       myRole: recipient.role,
       myUsername: recipient.username
@@ -108,9 +197,49 @@ function broadcastState() {
   });
 }
 
+// ---------- Game Loop ----------
+function activeNonFoldedIndices() {
+  return gameState.players
+    .map((p, idx) => (!p.folded ? idx : -1))
+    .filter(idx => idx !== -1);
+}
+
+function canActIndices() {
+  return gameState.players
+    .map((p, idx) => (!p.folded && !p.allIn ? idx : -1))
+    .filter(idx => idx !== -1);
+}
+
+function startTurnTimer() {
+  clearAllTimers();
+  if (gameState.turnIndex < 0 || !['preflop', 'flop', 'turn', 'river'].includes(gameState.phase)) return;
+
+  gameState.turnRemaining = gameState.settings.turnTimeSec;
+  broadcastState();
+
+  timerHandle = setInterval(() => {
+    gameState.turnRemaining -= 1;
+    if (gameState.turnRemaining <= 0) {
+      clearAllTimers();
+      const p = gameState.players[gameState.turnIndex];
+      if (p) {
+        const toCall = gameState.currentBet - p.bet;
+        handleAction(p.socketId, toCall === 0 ? 'call' : 'fold', 0);
+      }
+    } else {
+      broadcastState();
+    }
+  }, 1000);
+}
+
 function startNewHand() {
-  if (gameState.players.length < 2) {
+  clearAllTimers();
+  // ดึงผู้เล่นที่มีชิปเหลือ > 0 ถ้าเหลือน้อยกว่า 2 คนให้กลับ Lobby
+  const funded = gameState.players.filter(p => p.chips > 0);
+  if (funded.length < 2) {
     gameState.phase = 'lobby';
+    gameState.winnerBanner = null;
+    io.emit('systemMessage', 'ผู้เล่นที่มีชิปเหลือไม่ถึง 2 คน กรุณาให้ Admin กดเติมชิป');
     broadcastState();
     return;
   }
@@ -118,136 +247,297 @@ function startNewHand() {
   gameState.deck = createShuffledDeck();
   gameState.communityCards = [];
   gameState.pot = 0;
-  gameState.currentBet = gameState.settings.bigBlind;
+  gameState.winnerBanner = null;
   gameState.phase = 'preflop';
 
-  // แจกไพ่คนละ 2 ใบจากสำรับ 52 ใบ
+  // เลื่อน Dealer ไปคนที่มีชิป
+  const n = gameState.players.length;
+  do {
+    gameState.dealerIndex = (gameState.dealerIndex + 1) % n;
+  } while (gameState.players[gameState.dealerIndex].chips <= 0);
+
+  if (gameState.dealerIndex === 0 && gameState.roundCount > 0) {
+    // ครบ 1 รอบโต๊ะ
+  }
+
   gameState.players.forEach((p) => {
-    p.hand = [gameState.deck.pop(), gameState.deck.pop()];
+    if (p.chips > 0) {
+      p.hand = [gameState.deck.pop(), gameState.deck.pop()];
+      p.folded = false;
+      p.allIn = false;
+    } else {
+      p.hand = [];
+      p.folded = true;
+      p.allIn = false;
+    }
     p.bet = 0;
-    p.folded = false;
+    p.acted = false;
   });
 
-  // เก็บ Small Blind & Big Blind
-  const sbIndex = (gameState.dealerIndex + 1) % gameState.players.length;
-  const bbIndex = (gameState.dealerIndex + 2) % gameState.players.length;
+  // หา SB และ BB
+  const findNextFunded = (fromIdx) => {
+    let idx = fromIdx;
+    for (let i = 0; i < n; i++) {
+      idx = (idx + 1) % n;
+      if (!gameState.players[idx].folded) return idx;
+    }
+    return fromIdx;
+  };
 
-  const sbPlayer = gameState.players[sbIndex];
-  const bbPlayer = gameState.players[bbIndex];
-  const sbAmount = Math.min(sbPlayer.chips, gameState.settings.smallBlind);
-  const bbAmount = Math.min(bbPlayer.chips, gameState.settings.bigBlind);
+  if (funded.length === 2) {
+    gameState.sbIndex = gameState.dealerIndex;
+    gameState.bbIndex = findNextFunded(gameState.sbIndex);
+  } else {
+    gameState.sbIndex = findNextFunded(gameState.dealerIndex);
+    gameState.bbIndex = findNextFunded(gameState.sbIndex);
+  }
 
-  sbPlayer.chips -= sbAmount;
-  sbPlayer.bet = sbAmount;
-  bbPlayer.chips -= bbAmount;
-  bbPlayer.bet = bbAmount;
-  gameState.pot = sbAmount + bbAmount;
+  const sbPlayer = gameState.players[gameState.sbIndex];
+  const bbPlayer = gameState.players[gameState.bbIndex];
 
-  gameState.turnIndex = (bbIndex + 1) % gameState.players.length;
+  const sbPay = Math.min(sbPlayer.chips, gameState.settings.smallBlind);
+  sbPlayer.chips -= sbPay;
+  sbPlayer.bet = sbPay;
+  if (sbPlayer.chips === 0) sbPlayer.allIn = true;
+
+  const bbPay = Math.min(bbPlayer.chips, gameState.settings.bigBlind);
+  bbPlayer.chips -= bbPay;
+  bbPlayer.bet = bbPay;
+  if (bbPlayer.chips === 0) bbPlayer.allIn = true;
+
+  gameState.pot = sbPay + bbPay;
+  gameState.currentBet = Math.max(sbPay, bbPay);
+
+  gameState.turnIndex = findNextFunded(gameState.bbIndex);
+  startTurnTimer();
+}
+
+function finishHandWithWinners(winnerIndices, handName) {
+  clearAllTimers();
+  gameState.phase = 'showdown';
+  gameState.turnIndex = -1;
+
+  const potTotal = gameState.pot;
+  const share = Math.floor(potTotal / winnerIndices.length);
+  let remainder = potTotal % winnerIndices.length;
+
+  const winnerNames = winnerIndices.map((idx, i) => {
+    const gain = share + (i === 0 ? remainder : 0);
+    gameState.players[idx].chips += gain;
+    return gameState.players[idx].username;
+  });
+
+  gameState.winnerBanner = {
+    winners: winnerNames,
+    handName,
+    amount: potTotal,
+    share
+  };
+  gameState.pot = 0;
+
+  // นับรอบและเพิ่ม Blind เมื่อครบ
+  gameState.roundCount += 1;
+  if (gameState.roundCount % gameState.settings.increaseEveryRounds === 0) {
+    gameState.settings.smallBlind *= gameState.settings.blindMultiplier;
+    gameState.settings.bigBlind *= gameState.settings.blindMultiplier;
+    io.emit('systemMessage', `ขึ้นระดับ Blind! ${gameState.settings.smallBlind}/${gameState.settings.bigBlind}`);
+  }
+
   broadcastState();
+
+  // เริ่มมือใหม่อัตโนมัติใน 6 วินาที
+  autoNextHandle = setTimeout(() => {
+    startNewHand();
+  }, 6000);
 }
 
 function advancePhase() {
-  gameState.players.forEach((p) => { p.bet = 0; });
+  gameState.players.forEach((p) => {
+    p.bet = 0;
+    p.acted = false;
+  });
   gameState.currentBet = 0;
 
   if (gameState.phase === 'preflop') {
-    // Flop: 3 ใบ
-    gameState.communityCards.push(
-      gameState.deck.pop(),
-      gameState.deck.pop(),
-      gameState.deck.pop()
-    );
+    gameState.communityCards.push(gameState.deck.pop(), gameState.deck.pop(), gameState.deck.pop());
     gameState.phase = 'flop';
   } else if (gameState.phase === 'flop') {
-    // Turn: 1 ใบ
     gameState.communityCards.push(gameState.deck.pop());
     gameState.phase = 'turn';
   } else if (gameState.phase === 'turn') {
-    // River: 1 ใบ
     gameState.communityCards.push(gameState.deck.pop());
     gameState.phase = 'river';
   } else if (gameState.phase === 'river') {
-    gameState.phase = 'showdown';
-    gameState.dealerIndex = (gameState.dealerIndex + 1) % gameState.players.length;
-    if (gameState.dealerIndex === 0) {
-      gameState.roundCount += 1;
-      if (gameState.roundCount % gameState.settings.increaseEveryRounds === 0) {
-        gameState.settings.smallBlind *= gameState.settings.blindMultiplier;
-        gameState.settings.bigBlind *= gameState.settings.blindMultiplier;
-        io.emit(
-          'systemMessage',
-          `ขึ้นระดับ Blind! SB: ${gameState.settings.smallBlind} / BB: ${gameState.settings.bigBlind}`
-        );
+    // Showdown ตัดสินผู้ชนะจากไพ่ 7 ใบ
+    const contenders = activeNonFoldedIndices();
+    let bestScore = null;
+    let winners = [];
+    for (const idx of contenders) {
+      const p = gameState.players[idx];
+      const sc = evaluateBestHand([...p.hand, ...gameState.communityCards]);
+      if (!bestScore || compareScore(sc, bestScore) > 0) {
+        bestScore = sc;
+        winners = [idx];
+      } else if (compareScore(sc, bestScore) === 0) {
+        winners.push(idx);
       }
     }
+    return finishHandWithWinners(winners, bestScore ? bestScore.name : 'Winner');
   }
-  gameState.turnIndex = (gameState.dealerIndex + 1) % gameState.players.length;
-  broadcastState();
+
+  // ถ้าเหลือคนที่ไม่ All-in <= 1 คน ให้เปิดไพ่ต่อไปอัตโนมัติจน Showdown
+  if (canActIndices().length <= 1) {
+    gameState.turnIndex = -1;
+    broadcastState();
+    autoNextHandle = setTimeout(() => advancePhase(), 1500);
+    return;
+  }
+
+  // หาคนแรกหลัง Dealer ที่ยังไม่หมอบและไม่ All-in
+  const n = gameState.players.length;
+  let nextIdx = gameState.dealerIndex;
+  for (let i = 0; i < n; i++) {
+    nextIdx = (nextIdx + 1) % n;
+    const p = gameState.players[nextIdx];
+    if (!p.folded && !p.allIn) {
+      gameState.turnIndex = nextIdx;
+      break;
+    }
+  }
+  startTurnTimer();
 }
 
+function handleAction(socketId, action, amount) {
+  const currentPlayer = gameState.players[gameState.turnIndex];
+  if (!currentPlayer || currentPlayer.socketId !== socketId) return;
+  if (!['preflop', 'flop', 'turn', 'river'].includes(gameState.phase)) return;
+
+  if (action === 'fold') {
+    currentPlayer.folded = true;
+    currentPlayer.acted = true;
+  } else if (action === 'call') {
+    const toCall = Math.max(0, gameState.currentBet - currentPlayer.bet);
+    const pay = Math.min(currentPlayer.chips, toCall);
+    currentPlayer.chips -= pay;
+    currentPlayer.bet += pay;
+    gameState.pot += pay;
+    if (currentPlayer.chips === 0) currentPlayer.allIn = true;
+    currentPlayer.acted = true;
+  } else if (action === 'raise') {
+    const minRaise = gameState.currentBet + gameState.settings.bigBlind;
+    const targetBet = Math.max(minRaise, parseInt(amount) || minRaise);
+    const diff = targetBet - currentPlayer.bet;
+    const pay = Math.min(currentPlayer.chips, Math.max(0, diff));
+    currentPlayer.chips -= pay;
+    currentPlayer.bet += pay;
+    gameState.pot += pay;
+    if (currentPlayer.bet > gameState.currentBet) {
+      gameState.currentBet = currentPlayer.bet;
+      // คนอื่นต้องตัดสินใจใหม่อีกรอบ
+      gameState.players.forEach((p) => {
+        if (p.socketId !== currentPlayer.socketId && !p.folded && !p.allIn) {
+          p.acted = false;
+        }
+      });
+    }
+    if (currentPlayer.chips === 0) currentPlayer.allIn = true;
+    currentPlayer.acted = true;
+  }
+
+  // เช็กว่าเหลือผู้เล่นแค่ 1 คนหรือไม่
+  const survivors = activeNonFoldedIndices();
+  if (survivors.length === 1) {
+    return finishHandWithWinners(survivors, 'คู่แข่งหมอบทั้งหมด');
+  }
+
+  // เช็กว่าทุกคนที่ยังไม่หมอบ/All-in ลงเงินเท่ากันและเล่นครบแล้วหรือยัง
+  const needToAct = canActIndices();
+  const roundComplete = needToAct.every(
+    (idx) => gameState.players[idx].acted && gameState.players[idx].bet === gameState.currentBet
+  );
+
+  if (roundComplete || needToAct.length === 0) {
+    clearAllTimers();
+    gameState.turnIndex = -1;
+    broadcastState();
+    autoNextHandle = setTimeout(() => advancePhase(), 900);
+    return;
+  }
+
+  // ย้ายเทิร์นไปคนถัดไปที่ยังไม่หมอบและไม่ All-in
+  const n = gameState.players.length;
+  let nextIdx = gameState.turnIndex;
+  for (let i = 0; i < n; i++) {
+    nextIdx = (nextIdx + 1) % n;
+    const p = gameState.players[nextIdx];
+    if (!p.folded && !p.allIn) {
+      gameState.turnIndex = nextIdx;
+      break;
+    }
+  }
+  startTurnTimer();
+}
+
+// ---------- Socket Events ----------
 io.on('connection', (socket) => {
-  // ล็อกอินด้วยรหัส
   socket.on('login', (code, callback) => {
     const hashed = hashCode(code || '');
     const matched = USERS_CONFIG.find((u) => u.hash === hashed);
-    if (!matched) {
-      return callback({ ok: false, message: 'รหัสไม่ถูกต้อง' });
-    }
+    if (!matched) return callback({ ok: false, message: 'รหัสไม่ถูกต้อง' });
+
     const alreadyIn = gameState.players.find((p) => p.username === matched.username);
-    if (alreadyIn) {
-      return callback({ ok: false, message: 'รหัสนี้กำลังใช้งานอยู่ในห้องแล้ว' });
-    }
+    if (alreadyIn) return callback({ ok: false, message: 'รหัสนี้กำลังใช้งานอยู่ในห้องแล้ว' });
 
     gameState.players.push({
       socketId: socket.id,
       username: matched.username,
       role: matched.role,
-      chips: 1000,
+      chips: gameState.settings.startingChips,
       hand: [],
       bet: 0,
-      folded: false
+      folded: false,
+      acted: false,
+      allIn: false
     });
 
     callback({ ok: true, username: matched.username, role: matched.role });
     broadcastState();
   });
 
-  // Admin ตั้งค่าห้อง
-  socket.on('adminUpdateSettings', (newSettings) => {
+  socket.on('adminUpdateSettings', (s) => {
     const player = gameState.players.find((p) => p.socketId === socket.id);
     if (!player || player.role !== 'admin') return;
 
-    gameState.settings.countdownSec = Math.max(0, parseInt(newSettings.countdownSec) || 0);
-    gameState.settings.smallBlind = Math.max(1, parseInt(newSettings.smallBlind) || 10);
-    gameState.settings.bigBlind = Math.max(2, parseInt(newSettings.bigBlind) || 20);
-    gameState.settings.increaseEveryRounds = Math.max(1, parseInt(newSettings.increaseEveryRounds) || 1);
-    gameState.settings.blindMultiplier = Math.max(2, parseInt(newSettings.blindMultiplier) || 2);
+    gameState.settings.countdownSec = Math.max(0, parseInt(s.countdownSec) || 5);
+    gameState.settings.turnTimeSec = Math.max(5, parseInt(s.turnTimeSec) || 20);
+    gameState.settings.smallBlind = Math.max(1, parseInt(s.smallBlind) || 10);
+    gameState.settings.bigBlind = Math.max(2, parseInt(s.bigBlind) || 20);
+    gameState.settings.increaseEveryRounds = Math.max(1, parseInt(s.increaseEveryRounds) || 2);
+    gameState.settings.blindMultiplier = Math.max(2, parseInt(s.blindMultiplier) || 2);
     broadcastState();
   });
 
-  // Admin กดเริ่มเกม (นับถอยหลัง)
   socket.on('adminStartGame', () => {
     const player = gameState.players.find((p) => p.socketId === socket.id);
     if (!player || player.role !== 'admin') return;
     if (gameState.players.length < 2) {
-      return socket.emit('systemMessage', 'ต้องมีผู้เล่นอย่างน้อย 2 คนจึงจะเริ่มเกมได้');
+      return socket.emit('systemMessage', 'ต้องมีผู้เล่นอย่างน้อย 2 คน');
     }
 
-    if (gameState.countdownTimer) clearInterval(gameState.countdownTimer);
+    clearAllTimers();
+    gameState.dealerIndex = -1;
+    gameState.roundCount = 0;
     gameState.countdownRemaining = gameState.settings.countdownSec;
 
-    if (gameState.countdownRemaining <= 0) {
-      return startNewHand();
-    }
+    if (gameState.countdownRemaining <= 0) return startNewHand();
 
     gameState.phase = 'countdown';
     broadcastState();
 
-    gameState.countdownTimer = setInterval(() => {
+    timerHandle = setInterval(() => {
       gameState.countdownRemaining -= 1;
       if (gameState.countdownRemaining <= 0) {
-        clearInterval(gameState.countdownTimer);
+        clearAllTimers();
         startNewHand();
       } else {
         broadcastState();
@@ -255,61 +545,29 @@ io.on('connection', (socket) => {
     }, 1000);
   });
 
-  // Admin กดเปิดไพ่รอบถัดไป / มือใหม่
-  socket.on('adminNextPhase', () => {
+  socket.on('adminResetChips', () => {
     const player = gameState.players.find((p) => p.socketId === socket.id);
     if (!player || player.role !== 'admin') return;
-    if (gameState.phase === 'showdown') {
-      startNewHand();
-    } else if (['preflop', 'flop', 'turn', 'river'].includes(gameState.phase)) {
-      advancePhase();
-    }
-  });
-
-  // แอคชันผู้เล่น: Fold / Call / Raise
-  socket.on('playerAction', ({ action, amount }) => {
-    const currentPlayer = gameState.players[gameState.turnIndex];
-    if (!currentPlayer || currentPlayer.socketId !== socket.id) return;
-
-    if (action === 'fold') {
-      currentPlayer.folded = true;
-    } else if (action === 'call') {
-      const toCall = gameState.currentBet - currentPlayer.bet;
-      const pay = Math.min(currentPlayer.chips, toCall);
-      currentPlayer.chips -= pay;
-      currentPlayer.bet += pay;
-      gameState.pot += pay;
-    } else if (action === 'raise') {
-      const raiseTo = Math.max(gameState.currentBet + gameState.settings.bigBlind, parseInt(amount) || 0);
-      const diff = raiseTo - currentPlayer.bet;
-      const pay = Math.min(currentPlayer.chips, diff);
-      currentPlayer.chips -= pay;
-      currentPlayer.bet += pay;
-      gameState.pot += pay;
-      gameState.currentBet = currentPlayer.bet;
-    }
-
-    // ย้ายเทิร์นไปคนถัดไปที่ยังไม่หมอบ
-    let next = (gameState.turnIndex + 1) % gameState.players.length;
-    let safety = 0;
-    while (gameState.players[next].folded && safety < gameState.players.length) {
-      next = (next + 1) % gameState.players.length;
-      safety++;
-    }
-    gameState.turnIndex = next;
+    gameState.players.forEach((p) => { p.chips = gameState.settings.startingChips; });
+    io.emit('systemMessage', `Admin รีเซ็ตชิปทุกคนเป็น ${gameState.settings.startingChips}`);
     broadcastState();
   });
 
-  // ผู้เล่นออกจากห้อง
+  socket.on('playerAction', ({ action, amount }) => {
+    handleAction(socket.id, action, amount);
+  });
+
   socket.on('disconnect', () => {
     gameState.players = gameState.players.filter((p) => p.socketId !== socket.id);
-    if (gameState.turnIndex >= gameState.players.length) gameState.turnIndex = 0;
-    if (gameState.dealerIndex >= gameState.players.length) gameState.dealerIndex = 0;
+    if (gameState.players.length < 2) {
+      clearAllTimers();
+      gameState.phase = 'lobby';
+    } else if (gameState.turnIndex >= gameState.players.length) {
+      gameState.turnIndex = 0;
+    }
     broadcastState();
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Poker Server running at http://localhost:${PORT}`);
-});
+server.listen(PORT, () => console.log(`Poker Server running at http://localhost:${PORT}`));
