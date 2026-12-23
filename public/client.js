@@ -198,9 +198,16 @@ function renderState(state) {
   const seatsLayer = document.getElementById('seatsLayer');
   const count = state.players.length || 1;
   const selfIdx = Math.max(0, state.players.findIndex(p => p.isSelf));
-  const isNarrow = window.innerWidth < 768;
-  const rx = isNarrow ? 36 : 41;
-  const ry = isNarrow ? 37 : 39;
+
+  const rect = tableEl.getBoundingClientRect();
+  const isPortrait = rect.height > rect.width * 0.9;
+  const isPhone = Math.min(window.innerWidth, window.innerHeight) < 640;
+  const isTablet = !isPhone && Math.max(window.innerWidth, window.innerHeight) <= 1366 && rect.width < 1024;
+
+  const rx = isPhone ? (isPortrait ? 31 : 37) : (isTablet ? 39 : 41);
+  const ry = isPhone ? (isPortrait ? 39 : 36) : (isTablet ? 39 : 39);
+  const chipFactorX = isPhone ? 0.56 : 0.64;
+  const chipFactorY = isPhone ? 0.56 : 0.62;
 
   const totalTurn = Math.max(1, state.turnTimeSec || 20);
   const pct = Math.max(0, Math.min(100, (state.turnRemaining / totalTurn) * 100));
@@ -211,8 +218,8 @@ function renderState(state) {
     const angle = (relIdx / count) * (Math.PI * 2) + Math.PI / 2;
     const leftPct = 50 + Math.cos(angle) * rx;
     const topPct = 50 + Math.sin(angle) * ry;
-    const chipLeftPct = 50 + Math.cos(angle) * (rx * 0.64);
-    const chipTopPct = 50 + Math.sin(angle) * (ry * 0.62);
+    const chipLeftPct = 50 + Math.cos(angle) * (rx * chipFactorX);
+    const chipTopPct = 50 + Math.sin(angle) * (ry * chipFactorY);
     const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand) ? p.adminPeekHand : p.hand;
 
     const chipStackHtml = p.bet > 0
@@ -265,4 +272,11 @@ socket.on('stateUpdate', renderState);
 socket.on('systemMessage', (msg) => {
   document.getElementById('sysMsg').innerText = msg;
   setTimeout(() => { document.getElementById('sysMsg').innerText = ''; }, 4000);
+});
+
+window.addEventListener('resize', () => {
+  if (window.lastState) renderState(window.lastState);
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => { if (window.lastState) renderState(window.lastState); }, 120);
 });
