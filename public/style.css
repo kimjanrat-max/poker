@@ -29,7 +29,6 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .top-actions { display: flex; gap: 6px; }
 .msg { color: #f1c40f; font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ยอดเงินของเราให้เด่นสุด */
 .my-bankroll {
   display: inline-flex; align-items: center; gap: 7px;
   background: linear-gradient(135deg, #2a2104, #142219);
@@ -102,7 +101,6 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .seat-chips { font-size: clamp(12px, 1.7vw, 15px); color: #fde047; font-weight: 800; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .player-seat.self .seat-chips { font-size: clamp(14px, 2vw, 18px); color: #fff3bf; text-shadow: 0 0 8px rgba(255,212,59,0.65); }
 
-/* ชิปวางแยกหน้าเก้าอี้ */
 .seat-chip-stack {
   position: absolute; transform: translate(-50%, -50%);
   display: inline-flex; align-items: center; gap: 4px;
@@ -157,6 +155,34 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .admin-grid label { display: flex; flex-direction: column; gap: 3px; }
 .admin-grid input { padding: 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2); background: #0b1b13; color: #fff; }
 .check-row { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-size: 13px; }
+
+.reveal-box {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px;
+  margin-bottom: 10px;
+}
+.reveal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #fde68a;
+  margin-bottom: 6px;
+}
+.sm-btn { padding: 4px 8px; font-size: 11px; }
+.reveal-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.reveal-btn {
+  background: #2b3a4a;
+  color: #fff;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.reveal-btn.active { background: #dc2626; color: #fff; }
+
 .theme-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .file-btn { display: inline-flex; align-items: center; cursor: pointer; }
 .drawer-btns { display: flex; flex-wrap: wrap; gap: 6px; }

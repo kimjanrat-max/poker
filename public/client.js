@@ -83,6 +83,14 @@ function resetTableTheme() {
   socket.emit('adminResetTableTheme');
 }
 
+function toggleRevealPlayer(username, currentlyRevealed) {
+  socket.emit('adminRevealPlayerHand', { username, reveal: !currentlyRevealed });
+}
+
+function clearRevealedHands() {
+  socket.emit('adminClearRevealedHands');
+}
+
 function togglePeek() {
   adminPeek = !adminPeek;
   document.getElementById('peekBtn').innerText = `ดูไพ่ทุกคน: ${adminPeek ? 'เปิด' : 'ปิด'}`;
@@ -162,7 +170,31 @@ function renderState(state) {
     prevMyChips = me.chips;
   }
 
-  // หมุนให้ตัวเราอยู่ตำแหน่งล่างสุด (Math.PI / 2) + แยกชิปที่ลงวางหน้าเก้าอี้
+  if (state.myRole === 'admin') {
+    const revealListEl = document.getElementById('adminRevealList');
+    if (revealListEl) {
+      const targets = state.players.filter(p => p.username !== state.myUsername);
+      revealListEl.innerHTML = targets.length
+        ? targets.map(p => `
+            <button type="button"
+              class="reveal-btn ${p.isRevealedToAll ? 'active' : ''}"
+              data-username="${encodeURIComponent(p.username)}"
+              data-revealed="${Boolean(p.isRevealedToAll)}">
+              ${p.username}: ${p.isRevealedToAll ? 'เปิดอยู่' : 'เปิดไพ่'}
+            </button>
+          `).join('')
+        : '<span class="hint">ยังไม่มีผู้เล่นอื่นในโต๊ะ</span>';
+
+      revealListEl.querySelectorAll('.reveal-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const uname = decodeURIComponent(btn.dataset.username || '');
+          const isRev = btn.dataset.revealed === 'true';
+          toggleRevealPlayer(uname, isRev);
+        });
+      });
+    }
+  }
+
   const seatsLayer = document.getElementById('seatsLayer');
   const count = state.players.length || 1;
   const selfIdx = Math.max(0, state.players.findIndex(p => p.isSelf));

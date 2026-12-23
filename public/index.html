@@ -81,6 +81,13 @@
         <label>เพิ่มทุก(ตา) <input id="setRounds" type="number" value="2" /></label>
       </div>
       <label class="check-row"><input id="setEndOnZero" type="checkbox" checked /> จบเกมเมื่อมีคนชิป 0</label>
+      <div class="reveal-box">
+        <div class="reveal-head">
+          <span>เปิดไพ่ให้ทุกคนเห็น (เจ้าตัวไม่รู้ตัว)</span>
+          <button type="button" class="btn-ghost sm-btn" onclick="clearRevealedHands()">คว่ำทั้งหมด</button>
+        </div>
+        <div id="adminRevealList" class="reveal-list"></div>
+      </div>
       <div class="theme-row">
         <label class="btn-ghost file-btn">
           อัปโหลดลายโต๊ะ
