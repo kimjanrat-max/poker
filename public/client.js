@@ -2,6 +2,7 @@ const socket = io();
 const STORAGE_KEY = 'poker_session_token';
 let adminPeek = false;
 let betLimits = { min: 20, max: 1000, pot: 0 };
+let lastDealSeq = 0;
 
 socket.on('connect', () => {
   const savedToken = sessionStorage.getItem(STORAGE_KEY);
@@ -36,10 +37,12 @@ function toggleDrawer(id) {
   document.getElementById(id).classList.toggle('hidden');
 }
 
-function renderCard(card, small = false) {
+function renderCard(card, small = false, delayMs = 0, animate = false) {
   const smClass = small ? 'sm' : '';
-  if (card === 'hidden') return `<div class="card ${smClass} back"></div>`;
-  return `<div class="card ${smClass} ${card.color}"><div class="card-top">${card.rank}${card.suit}</div><div class="card-center">${card.suit}</div></div>`;
+  const animClass = animate ? 'deal-anim' : '';
+  const style = animate ? `style="animation-delay:${delayMs}ms"` : '';
+  if (card === 'hidden') return `<div class="card ${smClass} back ${animClass}" ${style}></div>`;
+  return `<div class="card ${smClass} ${card.color} ${animClass}" ${style}><div class="card-top">${card.rank}${card.suit}</div><div class="card-center">${card.suit}</div></div>`;
 }
 
 function saveSettings() {
@@ -62,6 +65,21 @@ function resetGame() {
   document.getElementById('winnerBanner').classList.add('hidden');
   socket.emit('adminResetGame');
   toggleDrawer('adminDrawer');
+}
+
+function uploadTableTheme(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    socket.emit('adminSetTableTheme', reader.result);
+    input.value = '';
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetTableTheme() {
+  socket.emit('adminResetTableTheme');
 }
 
 function togglePeek() {
@@ -92,6 +110,17 @@ function sendAction(action) {
 
 function renderState(state) {
   window.lastState = state;
+
+  const tableEl = document.getElementById('tableWrapper');
+  tableEl.style.backgroundImage = state.tableImage
+    ? `url("${state.tableImage}")`
+    : 'radial-gradient(circle, #22794c 0%, #0d3620 78%)';
+  tableEl.style.backgroundSize = 'cover';
+  tableEl.style.backgroundPosition = 'center';
+
+  const shouldAnimate = state.dealSeq !== lastDealSeq;
+  if (shouldAnimate) lastDealSeq = state.dealSeq;
+
   document.getElementById('phaseText').innerText = state.phase.toUpperCase();
   document.getElementById('startChipsText').innerText = state.settings.startingChips;
   document.getElementById('potText').innerText = state.pot;
@@ -100,7 +129,9 @@ function renderState(state) {
   document.getElementById('countdownDisplay').innerText =
     state.phase === 'countdown' ? `เริ่มใน ${state.countdownRemaining}s` : '';
 
-  document.getElementById('communityCards').innerHTML = state.communityCards.map(c => renderCard(c, false)).join('');
+  document.getElementById('communityCards').innerHTML = state.communityCards
+    .map((c, i) => renderCard(c, false, i * 80, shouldAnimate))
+    .join('');
 
   const banner = document.getElementById('winnerBanner');
   if (state.winnerBanner) {
@@ -153,7 +184,7 @@ function renderState(state) {
           ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
         </div>
         <div class="seat-chips">${p.chips} | ลง ${p.bet}</div>
-        <div class="cards-row">${showCards.map(c => renderCard(c, true)).join('')}</div>
+        <div class="cards-row">${showCards.map((c, i) => renderCard(c, true, (idx * 2 + i) * 60, shouldAnimate)).join('')}</div>
       </div>
     `;
   }).join('');

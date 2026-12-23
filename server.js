@@ -6,7 +6,7 @@ const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, { maxHttpBufferSize: 5e6 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -53,7 +53,7 @@ function defaultSettings() {
 
 let gameState = {
   phase: 'lobby',
-  players: [], // { socketId, token, connected, disconnectTimer, username, role, chips, hand, bet, lastGain, folded, acted, allIn }
+  players: [],
   deck: [],
   communityCards: [],
   pot: 0,
@@ -67,6 +67,8 @@ let gameState = {
   countdownRemaining: 0,
   winnerBanner: null,
   winnerHistory: [],
+  tableImage: null,
+  dealSeq: 0,
   settings: defaultSettings()
 };
 
@@ -186,6 +188,8 @@ function broadcastState() {
       countdownRemaining: gameState.countdownRemaining,
       winnerBanner: gameState.winnerBanner,
       winnerHistory: gameState.winnerHistory,
+      tableImage: gameState.tableImage,
+      dealSeq: gameState.dealSeq,
       players: sanitizedPlayers,
       myRole: recipient.role,
       myUsername: recipient.username
@@ -251,12 +255,19 @@ function startNewHand() {
   if (funded.length < 2) {
     gameState.phase = 'gameover';
     gameState.turnIndex = -1;
-    const champ = [...gameState.players].sort((a, b) => b.chips - a.chips)[0];
+    const totalTableChips = gameState.players.reduce((s, p) => s + p.chips, 0) + gameState.pot;
+    const champIdx = gameState.players.reduce((best, p, i) => (p.chips > gameState.players[best].chips ? i : best), 0);
+    const champ = gameState.players[champIdx];
+    gameState.players.forEach((p, i) => {
+      p.chips = i === champIdx ? totalTableChips : 0;
+      p.bet = 0;
+    });
+    gameState.pot = 0;
     gameState.winnerBanner = {
       winners: champ ? [champ.username] : ['-'],
-      handName: 'แชมป์โต๊ะ (ผู้เล่นอื่นชิปหมด)',
-      amount: champ ? champ.chips : 0,
-      share: champ ? champ.chips : 0,
+      handName: 'แชมป์คนเดียวของโต๊ะ',
+      amount: totalTableChips,
+      share: totalTableChips,
       round: gameState.roundCount,
       isGameOver: true
     };
@@ -270,6 +281,7 @@ function startNewHand() {
   gameState.pot = 0;
   gameState.winnerBanner = null;
   gameState.phase = 'preflop';
+  gameState.dealSeq += 1;
 
   do { gameState.dealerIndex = (gameState.dealerIndex + 1) % n; }
   while (gameState.players[gameState.dealerIndex].chips <= 0);
@@ -309,31 +321,46 @@ function finishHandWithWinners(winnerIndices, handName) {
   clearAllTimers();
   gameState.turnIndex = -1;
   const potTotal = gameState.pot;
-  const count = winnerIndices.length || 1;
-  const share = Math.floor(potTotal / count);
-  const remainder = potTotal % count;
 
-  const winnerNames = winnerIndices.map((idx, i) => {
-    const payout = share + (i === 0 ? remainder : 0);
-    gameState.players[idx].chips += payout;
-    gameState.players[idx].lastGain = payout;
-    return gameState.players[idx].username;
+  // เลือกผู้ชนะคนเดียว (ถ้าเสมอกันให้คนแรกตามลำดับโต๊ะกวาด Pot)
+  const soleWinnerIdx = winnerIndices.length ? winnerIndices[0] : 0;
+  const soleWinner = gameState.players[soleWinnerIdx];
+
+  gameState.players.forEach((p, i) => {
+    if (i === soleWinnerIdx) {
+      p.chips += potTotal;
+      p.lastGain = potTotal;
+    } else {
+      p.lastGain = 0;
+    }
+    p.bet = 0;
+    p.acted = false;
+    p.allIn = false;
   });
 
-  gameState.players.forEach((p) => { p.bet = 0; p.acted = false; p.allIn = false; });
   gameState.roundCount += 1;
 
   const hasZeroPlayer = gameState.players.some(p => p.chips <= 0);
+  const isGameOver = gameState.settings.endOnZeroChips && hasZeroPlayer;
+
+  if (isGameOver) {
+    const totalPool = gameState.players.reduce((s, p) => s + p.chips, 0);
+    gameState.players.forEach((p, i) => { p.chips = i === soleWinnerIdx ? totalPool : 0; });
+  }
+
   const banner = {
-    winners: winnerNames, handName, amount: potTotal, share,
+    winners: soleWinner ? [soleWinner.username] : ['-'],
+    handName,
+    amount: potTotal,
+    share: potTotal,
     round: gameState.roundCount,
-    isGameOver: gameState.settings.endOnZeroChips && hasZeroPlayer
+    isGameOver
   };
   gameState.winnerBanner = banner;
   gameState.winnerHistory = [banner, ...gameState.winnerHistory].slice(0, 8);
   gameState.pot = 0;
 
-  if (gameState.settings.endOnZeroChips && hasZeroPlayer) {
+  if (isGameOver) {
     gameState.phase = 'gameover';
     broadcastState();
     return;
@@ -356,12 +383,15 @@ function advancePhase() {
   if (gameState.phase === 'preflop') {
     gameState.communityCards.push(gameState.deck.pop(), gameState.deck.pop(), gameState.deck.pop());
     gameState.phase = 'flop';
+    gameState.dealSeq += 1;
   } else if (gameState.phase === 'flop') {
     gameState.communityCards.push(gameState.deck.pop());
     gameState.phase = 'turn';
+    gameState.dealSeq += 1;
   } else if (gameState.phase === 'turn') {
     gameState.communityCards.push(gameState.deck.pop());
     gameState.phase = 'river';
+    gameState.dealSeq += 1;
   } else if (gameState.phase === 'river') {
     const contenders = activeNonFoldedIndices();
     let bestScore = null, winners = [];
@@ -438,7 +468,6 @@ function handlePlayerAction(username, action, amount) {
 
 io.on('connection', (socket) => {
   socket.on('login', ({ code, token }, callback) => {
-    // 1) ลองต่อกลับด้วย sessionToken ก่อน (กันรีเฟรชเว็บ)
     if (token) {
       const existing = gameState.players.find(p => p.token === token);
       if (existing) {
@@ -456,16 +485,12 @@ io.on('connection', (socket) => {
     if (!matched) return callback({ ok: false, message: 'รหัสไม่ถูกต้อง' });
 
     const alreadyIn = gameState.players.find(p => p.username === matched.username);
-    if (alreadyIn && alreadyIn.connected) {
-      return callback({ ok: false, message: 'รหัสนี้กำลังใช้งานอยู่ในห้องแล้ว' });
-    }
+    if (alreadyIn && alreadyIn.connected) return callback({ ok: false, message: 'รหัสนี้กำลังใช้งานอยู่ในห้องแล้ว' });
 
     const newToken = makeToken();
     if (alreadyIn) {
       if (alreadyIn.disconnectTimer) { clearTimeout(alreadyIn.disconnectTimer); alreadyIn.disconnectTimer = null; }
-      alreadyIn.socketId = socket.id;
-      alreadyIn.token = newToken;
-      alreadyIn.connected = true;
+      alreadyIn.socketId = socket.id; alreadyIn.token = newToken; alreadyIn.connected = true;
     } else {
       gameState.players.push({
         socketId: socket.id, token: newToken, connected: true, disconnectTimer: null,
@@ -526,6 +551,23 @@ io.on('connection', (socket) => {
     resetGameToLobby('Admin รีเซ็ตเกมใหม่ทั้งหมดและล้างประวัติแล้ว');
   });
 
+  socket.on('adminSetTableTheme', (dataUrl) => {
+    const player = getAuthedPlayer();
+    if (!player || player.role !== 'admin') return;
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return;
+    gameState.tableImage = dataUrl;
+    io.emit('systemMessage', 'Admin เปลี่ยนลายโต๊ะแล้ว');
+    broadcastState();
+  });
+
+  socket.on('adminResetTableTheme', () => {
+    const player = getAuthedPlayer();
+    if (!player || player.role !== 'admin') return;
+    gameState.tableImage = null;
+    io.emit('systemMessage', 'Admin รีลายโต๊ะกลับเป็นแบบเดิมแล้ว');
+    broadcastState();
+  });
+
   socket.on('playerAction', ({ action, amount }) => {
     const player = getAuthedPlayer();
     if (!player) return;
@@ -537,7 +579,7 @@ io.on('connection', (socket) => {
     if (!player) return;
     player.connected = false;
     player.disconnectTimer = setTimeout(() => {
-      gameState.players = gameState.players.filter(p => p.username !== player.username && !p.connected ? true : p.username !== player.username);
+      gameState.players = gameState.players.filter(p => p.username !== player.username);
       if (gameState.players.length < 2) resetGameToLobby();
       else if (gameState.turnIndex >= gameState.players.length) gameState.turnIndex = 0;
       broadcastState();

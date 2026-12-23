@@ -26,7 +26,7 @@
     </header>
 
     <main class="table-stage">
-      <div class="table-wrapper">
+      <div id="tableWrapper" class="table-wrapper">
         <div class="center-board">
           <div class="meta-line">
             <strong id="phaseText">LOBBY</strong> ·
@@ -62,7 +62,6 @@
     </footer>
   </div>
 
-  <!-- Drawer Admin -->
   <div id="adminDrawer" class="drawer hidden">
     <div class="drawer-card">
       <div class="drawer-head">
@@ -78,6 +77,13 @@
         <label>เพิ่มทุก(ตา) <input id="setRounds" type="number" value="2" /></label>
       </div>
       <label class="check-row"><input id="setEndOnZero" type="checkbox" checked /> จบเกมเมื่อมีคนชิป 0</label>
+      <div class="theme-row">
+        <label class="btn-ghost file-btn">
+          อัปโหลดลายโต๊ะ
+          <input id="tableThemeInput" type="file" accept="image/*" hidden onchange="uploadTableTheme(this)" />
+        </label>
+        <button class="btn-ghost" onclick="resetTableTheme()">รีลายโต๊ะเดิม</button>
+      </div>
       <div class="drawer-btns">
         <button class="btn-gold" onclick="saveSettings()">บันทึก</button>
         <button class="btn-raise" onclick="startGame()">เริ่มเกมใหม่</button>
@@ -87,7 +93,6 @@
     </div>
   </div>
 
-  <!-- Drawer ประวัติ -->
   <div id="historyDrawer" class="drawer hidden">
     <div class="drawer-card">
       <div class="drawer-head">

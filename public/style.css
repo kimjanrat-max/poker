@@ -114,3 +114,11 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .check-row { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-size: 13px; }
 .drawer-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .history-item { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.12); font-size: 14px; }
+@keyframes dealCard {
+  0% { opacity: 0; transform: translateY(-28px) scale(0.75) rotate(-8deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+.card.deal-anim { animation: dealCard 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+.theme-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.file-btn { display: inline-flex; align-items: center; cursor: pointer; }
