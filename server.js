@@ -163,6 +163,7 @@ function broadcastState() {
         connected: p.connected,
         chips: p.chips,
         bet: p.bet,
+        contributed: p.contributed || 0,
         lastGain: p.lastGain || 0,
         folded: p.folded,
         allIn: p.allIn,
@@ -243,7 +244,7 @@ function resetGameToLobby(reasonMessage) {
   gameState.winnerHistory = [];
   gameState.players.forEach((p) => {
     p.chips = gameState.settings.startingChips;
-    p.hand = []; p.bet = 0; p.lastGain = 0; p.folded = false; p.acted = false; p.allIn = false;
+    p.hand = []; p.bet = 0; p.contributed = 0; p.lastGain = 0; p.folded = false; p.acted = false; p.allIn = false;
   });
   if (reasonMessage) io.emit('systemMessage', reasonMessage);
   broadcastState();
@@ -258,10 +259,7 @@ function startNewHand() {
     const totalTableChips = gameState.players.reduce((s, p) => s + p.chips, 0) + gameState.pot;
     const champIdx = gameState.players.reduce((best, p, i) => (p.chips > gameState.players[best].chips ? i : best), 0);
     const champ = gameState.players[champIdx];
-    gameState.players.forEach((p, i) => {
-      p.chips = i === champIdx ? totalTableChips : 0;
-      p.bet = 0;
-    });
+    gameState.players.forEach((p, i) => { p.chips = i === champIdx ? totalTableChips : 0; p.bet = 0; p.contributed = 0; });
     gameState.pot = 0;
     gameState.winnerBanner = {
       winners: champ ? [champ.username] : ['-'],
@@ -289,7 +287,7 @@ function startNewHand() {
   gameState.players.forEach((p) => {
     if (p.chips > 0) { p.hand = [gameState.deck.pop(), gameState.deck.pop()]; p.folded = false; p.allIn = false; }
     else { p.hand = []; p.folded = true; p.allIn = false; }
-    p.bet = 0; p.lastGain = 0; p.acted = false;
+    p.bet = 0; p.contributed = 0; p.lastGain = 0; p.acted = false;
   });
 
   const findNextFunded = (fromIdx) => {
@@ -307,9 +305,9 @@ function startNewHand() {
   const sbP = gameState.players[gameState.sbIndex];
   const bbP = gameState.players[gameState.bbIndex];
   const sbPay = Math.min(sbP.chips, gameState.settings.smallBlind);
-  sbP.chips -= sbPay; sbP.bet = sbPay; if (sbP.chips === 0) sbP.allIn = true;
+  sbP.chips -= sbPay; sbP.bet = sbPay; sbP.contributed = sbPay; if (sbP.chips === 0) sbP.allIn = true;
   const bbPay = Math.min(bbP.chips, gameState.settings.bigBlind);
-  bbP.chips -= bbPay; bbP.bet = bbPay; if (bbP.chips === 0) bbP.allIn = true;
+  bbP.chips -= bbPay; bbP.bet = bbPay; bbP.contributed = bbPay; if (bbP.chips === 0) bbP.allIn = true;
 
   gameState.pot = sbPay + bbPay;
   gameState.currentBet = Math.max(sbPay, bbPay);
@@ -317,42 +315,123 @@ function startNewHand() {
   startTurnTimer();
 }
 
-function finishHandWithWinners(winnerIndices, handName) {
+// คำนวณ Main Pot / Side Pots ตาม contributed และคืนส่วนเกินที่ไม่มีใครตาม
+function buildPotsAndPayouts(handScores) {
+  const players = gameState.players;
+  const payouts = new Array(players.length).fill(0);
+
+  // คืนส่วนเกินของคนที่ไม่หมอบ (กรณีลงเงินเกินผู้เล่นคนอื่นทั้งหมด)
+  const nonFoldedContribs = players
+    .map((p, i) => (!p.folded ? p.contributed : 0))
+    .filter(v => v > 0);
+  const maxEligibleContrib = nonFoldedContribs.length ? Math.max(...nonFoldedContribs) : 0;
+
+  const workingContrib = players.map(p => p.contributed);
+  players.forEach((p, i) => {
+    if (workingContrib[i] > maxEligibleContrib) {
+      const refund = workingContrib[i] - maxEligibleContrib;
+      payouts[i] += refund;
+      workingContrib[i] = maxEligibleContrib;
+    }
+  });
+
+  const levels = [...new Set(workingContrib.filter(v => v > 0))].sort((a, b) => a - b);
+  let prevLevel = 0;
+
+  for (const level of levels) {
+    const slice = level - prevLevel;
+    let potChunk = 0;
+    const eligible = [];
+
+    players.forEach((p, i) => {
+      if (workingContrib[i] > prevLevel) {
+        const take = Math.min(workingContrib[i] - prevLevel, slice);
+        potChunk += take;
+        if (!p.folded) eligible.push(i);
+      }
+    });
+
+    if (potChunk > 0 && eligible.length > 0) {
+      let bestScore = null;
+      let winners = [];
+      for (const idx of eligible) {
+        const sc = handScores[idx];
+        if (!sc) continue;
+        if (!bestScore || compareScore(sc, bestScore) > 0) {
+          bestScore = sc;
+          winners = [idx];
+        } else if (compareScore(sc, bestScore) === 0) {
+          winners.push(idx);
+        }
+      }
+      if (winners.length === 0) winners = [eligible[0]];
+      const share = Math.floor(potChunk / winners.length);
+      const rem = potChunk % winners.length;
+      winners.forEach((wIdx, k) => {
+        payouts[wIdx] += share + (k === 0 ? rem : 0);
+      });
+    }
+    prevLevel = level;
+  }
+
+  return payouts;
+}
+
+function finishHandWithWinners(fallbackIndices, handName) {
   clearAllTimers();
   gameState.turnIndex = -1;
   const potTotal = gameState.pot;
 
-  // เลือกผู้ชนะคนเดียว (ถ้าเสมอกันให้คนแรกตามลำดับโต๊ะกวาด Pot)
-  const soleWinnerIdx = winnerIndices.length ? winnerIndices[0] : 0;
-  const soleWinner = gameState.players[soleWinnerIdx];
+  const contenders = activeNonFoldedIndices();
+  const handScores = {};
+  let topScore = null;
+  let topWinners = [];
+
+  if (contenders.length === 1) {
+    topWinners = [contenders[0]];
+  } else {
+    for (const idx of contenders) {
+      const sc = evaluateBestHand([...gameState.players[idx].hand, ...gameState.communityCards]);
+      handScores[idx] = sc;
+      if (!topScore || compareScore(sc, topScore) > 0) {
+        topScore = sc;
+        topWinners = [idx];
+      } else if (compareScore(sc, topScore) === 0) {
+        topWinners.push(idx);
+      }
+    }
+  }
+  if (topWinners.length === 0) topWinners = fallbackIndices.length ? fallbackIndices : [0];
+
+  const payouts = buildPotsAndPayouts(handScores);
+  const winnerNames = [];
 
   gameState.players.forEach((p, i) => {
-    if (i === soleWinnerIdx) {
-      p.chips += potTotal;
-      p.lastGain = potTotal;
-    } else {
-      p.lastGain = 0;
-    }
+    const pay = payouts[i] || 0;
+    p.chips += pay;
+    const netFromPot = Math.max(0, pay - (p.contributed || 0));
+    p.lastGain = topWinners.includes(i) ? pay : 0;
+    if (topWinners.includes(i)) winnerNames.push(p.username);
     p.bet = 0;
+    p.contributed = 0;
     p.acted = false;
     p.allIn = false;
+    void netFromPot;
   });
 
   gameState.roundCount += 1;
-
   const hasZeroPlayer = gameState.players.some(p => p.chips <= 0);
   const isGameOver = gameState.settings.endOnZeroChips && hasZeroPlayer;
 
-  if (isGameOver) {
-    const totalPool = gameState.players.reduce((s, p) => s + p.chips, 0);
-    gameState.players.forEach((p, i) => { p.chips = i === soleWinnerIdx ? totalPool : 0; });
-  }
+  const effectiveName = contenders.length === 1 ? 'คู่แข่งหมอบทั้งหมด' : (topScore ? topScore.name : handName);
+  const totalPaid = payouts.reduce((s, v) => s + v, 0);
+  const shareDisplay = winnerNames.length ? Math.floor(totalPaid / winnerNames.length) : potTotal;
 
   const banner = {
-    winners: soleWinner ? [soleWinner.username] : ['-'],
-    handName,
-    amount: potTotal,
-    share: potTotal,
+    winners: winnerNames,
+    handName: effectiveName,
+    amount: totalPaid || potTotal,
+    share: shareDisplay,
     round: gameState.roundCount,
     isGameOver
   };
@@ -393,14 +472,7 @@ function advancePhase() {
     gameState.phase = 'river';
     gameState.dealSeq += 1;
   } else if (gameState.phase === 'river') {
-    const contenders = activeNonFoldedIndices();
-    let bestScore = null, winners = [];
-    for (const idx of contenders) {
-      const sc = evaluateBestHand([...gameState.players[idx].hand, ...gameState.communityCards]);
-      if (!bestScore || compareScore(sc, bestScore) > 0) { bestScore = sc; winners = [idx]; }
-      else if (compareScore(sc, bestScore) === 0) winners.push(idx);
-    }
-    return finishHandWithWinners(winners, bestScore ? bestScore.name : 'Winner');
+    return finishHandWithWinners([], 'Showdown');
   }
 
   if (canActIndices().length <= 1) {
@@ -428,14 +500,14 @@ function handlePlayerAction(username, action, amount) {
     currentPlayer.folded = true; currentPlayer.acted = true;
   } else if (action === 'call') {
     const pay = Math.min(currentPlayer.chips, Math.max(0, gameState.currentBet - currentPlayer.bet));
-    currentPlayer.chips -= pay; currentPlayer.bet += pay; gameState.pot += pay;
+    currentPlayer.chips -= pay; currentPlayer.bet += pay; currentPlayer.contributed += pay; gameState.pot += pay;
     if (currentPlayer.chips === 0) currentPlayer.allIn = true;
     currentPlayer.acted = true;
   } else if (action === 'raise') {
     const minRaise = gameState.currentBet + gameState.settings.bigBlind;
     const targetBet = Math.max(minRaise, parseInt(amount, 10) || minRaise);
     const pay = Math.min(currentPlayer.chips, Math.max(0, targetBet - currentPlayer.bet));
-    currentPlayer.chips -= pay; currentPlayer.bet += pay; gameState.pot += pay;
+    currentPlayer.chips -= pay; currentPlayer.bet += pay; currentPlayer.contributed += pay; gameState.pot += pay;
     if (currentPlayer.bet > gameState.currentBet) {
       gameState.currentBet = currentPlayer.bet;
       gameState.players.forEach((p) => {
@@ -496,7 +568,7 @@ io.on('connection', (socket) => {
         socketId: socket.id, token: newToken, connected: true, disconnectTimer: null,
         username: matched.username, role: matched.role,
         chips: gameState.settings.startingChips,
-        hand: [], bet: 0, lastGain: 0, folded: false, acted: false, allIn: false
+        hand: [], bet: 0, contributed: 0, lastGain: 0, folded: false, acted: false, allIn: false
       });
     }
 
@@ -527,7 +599,7 @@ io.on('connection', (socket) => {
     if (!player || player.role !== 'admin') return;
     if (gameState.players.length < 2) return socket.emit('systemMessage', 'ต้องมีผู้เล่นอย่างน้อย 2 คน');
     clearAllTimers();
-    gameState.players.forEach(p => { p.chips = gameState.settings.startingChips; p.lastGain = 0; });
+    gameState.players.forEach(p => { p.chips = gameState.settings.startingChips; p.lastGain = 0; p.contributed = 0; });
     gameState.winnerHistory = [];
     gameState.dealerIndex = -1;
     gameState.roundCount = 0;

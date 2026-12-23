@@ -3,6 +3,7 @@ const STORAGE_KEY = 'poker_session_token';
 let adminPeek = false;
 let betLimits = { min: 20, max: 1000, pot: 0 };
 let lastDealSeq = 0;
+let prevMyChips = null;
 
 socket.on('connect', () => {
   const savedToken = sessionStorage.getItem(STORAGE_KEY);
@@ -123,7 +124,7 @@ function renderState(state) {
 
   document.getElementById('phaseText').innerText = state.phase.toUpperCase();
   document.getElementById('startChipsText').innerText = state.settings.startingChips;
-  document.getElementById('potText').innerText = state.pot;
+  document.getElementById('potText').innerText = Number(state.pot || 0).toLocaleString();
   document.getElementById('blindText').innerText = `${state.settings.smallBlind}/${state.settings.bigBlind}`;
   document.getElementById('roundText').innerText = state.roundCount;
   document.getElementById('countdownDisplay').innerText =
@@ -138,17 +139,30 @@ function renderState(state) {
     banner.classList.remove('hidden');
     banner.innerText = state.winnerBanner.isGameOver
       ? `จบเกม! แชมป์: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName})`
-      : `ตา ${state.winnerBanner.round} ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) +${state.winnerBanner.share}`;
+      : `ตา ${state.winnerBanner.round} ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) +${Number(state.winnerBanner.share || 0).toLocaleString()}`;
   } else {
     banner.classList.add('hidden');
   }
 
   const histEl = document.getElementById('winnerHistory');
   histEl.innerHTML = (state.winnerHistory && state.winnerHistory.length)
-    ? state.winnerHistory.map(h => `<div class="history-item"><strong>ตา ${h.round}:</strong> ${h.winners.join(', ')} — ${h.handName} (+${h.share})</div>`).join('')
+    ? state.winnerHistory.map(h => `<div class="history-item"><strong>ตา ${h.round}:</strong> ${h.winners.join(', ')} — ${h.handName} (+${Number(h.share || 0).toLocaleString()})</div>`).join('')
     : 'ยังไม่มีผลการแข่งขัน';
 
-  // หมุนให้ตัวเราอยู่ตำแหน่งล่างสุด (Math.PI / 2)
+  const me = state.players.find(p => p.isSelf);
+  if (me) {
+    const bigEl = document.getElementById('myChipsBig');
+    const pillEl = document.getElementById('myBankrollPill');
+    bigEl.innerText = Number(me.chips || 0).toLocaleString();
+    if (prevMyChips !== null && me.chips !== prevMyChips) {
+      pillEl.classList.remove('flash');
+      void pillEl.offsetWidth;
+      pillEl.classList.add('flash');
+    }
+    prevMyChips = me.chips;
+  }
+
+  // หมุนให้ตัวเราอยู่ตำแหน่งล่างสุด (Math.PI / 2) + แยกชิปที่ลงวางหน้าเก้าอี้
   const seatsLayer = document.getElementById('seatsLayer');
   const count = state.players.length || 1;
   const selfIdx = Math.max(0, state.players.findIndex(p => p.isSelf));
@@ -165,12 +179,19 @@ function renderState(state) {
     const angle = (relIdx / count) * (Math.PI * 2) + Math.PI / 2;
     const leftPct = 50 + Math.cos(angle) * rx;
     const topPct = 50 + Math.sin(angle) * ry;
+    const chipLeftPct = 50 + Math.cos(angle) * (rx * 0.64);
+    const chipTopPct = 50 + Math.sin(angle) * (ry * 0.62);
     const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand) ? p.adminPeekHand : p.hand;
 
+    const chipStackHtml = p.bet > 0
+      ? `<div class="seat-chip-stack" style="left:${chipLeftPct}%; top:${chipTopPct}%;">${Number(p.bet).toLocaleString()}</div>`
+      : '';
+
     return `
+      ${chipStackHtml}
       <div class="player-seat ${p.isSelf ? 'self' : ''} ${p.isTurn ? 'turn' : ''} ${p.folded ? 'folded' : ''} ${!p.connected ? 'offline' : ''}"
            style="left:${leftPct}%; top:${topPct}%;">
-        ${p.lastGain > 0 ? `<div class="gain-pop">+${p.lastGain}</div>` : ''}
+        ${p.lastGain > 0 ? `<div class="gain-pop">+${Number(p.lastGain).toLocaleString()}</div>` : ''}
         ${p.isTurn ? `
           <div class="head-timer">
             <div class="head-timer-fill" style="width:${pct}%; background:${barColor};"></div>
@@ -183,13 +204,12 @@ function renderState(state) {
           ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
           ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
         </div>
-        <div class="seat-chips">${p.chips} | ลง ${p.bet}</div>
+        <div class="seat-chips">${Number(p.chips || 0).toLocaleString()}</div>
         <div class="cards-row">${showCards.map((c, i) => renderCard(c, true, (idx * 2 + i) * 60, shouldAnimate)).join('')}</div>
       </div>
     `;
   }).join('');
 
-  const me = state.players.find(p => p.isSelf);
   const isMyTurn = me && me.isTurn;
   document.getElementById('btnFold').disabled = !isMyTurn;
   document.getElementById('btnCall').disabled = !isMyTurn;
