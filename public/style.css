@@ -63,11 +63,16 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .countdown { color: #f1c40f; font-weight: 800; font-size: clamp(13px, 2.2vw, 19px); min-height: 20px; }
 
 .cards-row { display: flex; justify-content: center; gap: 3px; }
-.card { width: clamp(28px, 4.6vw, 58px); height: clamp(40px, 6.6vw, 84px); background: #fff; border-radius: 6px; border: 1px solid #bbb; display: flex; flex-direction: column; justify-content: space-between; padding: 3px; font-weight: 800; flex-shrink: 0; }
+.card { width: clamp(28px, 4.6vw, 58px); height: clamp(40px, 6.6vw, 84px); background: #fff; border-radius: 6px; border: 1px solid #bbb; display: flex; flex-direction: column; justify-content: space-between; padding: 3px; font-weight: 800; flex-shrink: 0; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .card.sm { width: clamp(22px, 3.4vw, 42px); height: clamp(32px, 5vw, 60px); padding: 2px; }
 .card.red { color: #d62828; }
 .card.black { color: #111; }
 .card.back { background: repeating-linear-gradient(45deg, #2c3e50, #2c3e50 5px, #34495e 5px, #34495e 10px); border-color: #fff; }
+.card.best-hit {
+  border: 2px solid #ffd43b;
+  box-shadow: 0 0 12px rgba(255, 212, 59, 0.9);
+  transform: translateY(-3px);
+}
 .card-top { text-align: left; font-size: clamp(8px, 1.2vw, 13px); line-height: 1; }
 .card-center { font-size: clamp(13px, 2.4vw, 26px); line-height: 1; }
 .card.sm .card-center { font-size: clamp(10px, 1.6vw, 18px); }
@@ -141,6 +146,19 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 }
 
 .action-bar { background: rgba(0,0,0,0.84); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; padding: 7px 9px; display: flex; flex-direction: column; gap: 6px; }
+.my-hand-rank {
+  text-align: center;
+  font-size: clamp(11px, 1.6vw, 13px);
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(212, 175, 55, 0.14);
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  border-radius: 8px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .quick-bets { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .quick-bets button { background: #263645; color: #fff; padding: 6px 9px; font-size: 12px; }
 .slider-inline { display: flex; align-items: center; gap: 6px; flex: 1 1 160px; max-width: 340px; min-width: 0; }

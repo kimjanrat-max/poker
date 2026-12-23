@@ -20,9 +20,9 @@ function makeToken() {
 
 const USERS_CONFIG = [
   { username: 'Admin', role: 'admin', hash: hashCode('ADMIN-001') },
-  { username: 'Newton', role: 'player', hash: hashCode('P01') },
-  { username: 'Namkhneg', role: 'player', hash: hashCode('P02') },
-  { username: 'ICE', role: 'player', hash: hashCode('P03') },
+  { username: 'Player1', role: 'player', hash: hashCode('P01') },
+  { username: 'Player2', role: 'player', hash: hashCode('P02') },
+  { username: 'Player3', role: 'player', hash: hashCode('P03') },
   { username: 'Player4', role: 'player', hash: hashCode('P04') },
   { username: 'Player5', role: 'player', hash: hashCode('P05') },
   { username: 'Player6', role: 'player', hash: hashCode('P06') },

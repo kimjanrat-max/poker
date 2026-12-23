@@ -38,12 +38,94 @@ function toggleDrawer(id) {
   document.getElementById(id).classList.toggle('hidden');
 }
 
-function renderCard(card, small = false, delayMs = 0, animate = false) {
+function cardKey(card) {
+  if (!card || card === 'hidden') return '';
+  return `${card.rank}${card.suit}`;
+}
+
+function renderCard(card, small = false, delayMs = 0, animate = false, highlight = false) {
   const smClass = small ? 'sm' : '';
   const animClass = animate ? 'deal-anim' : '';
+  const hitClass = highlight ? 'best-hit' : '';
   const style = animate ? `style="animation-delay:${delayMs}ms"` : '';
   if (card === 'hidden') return `<div class="card ${smClass} back ${animClass}" ${style}></div>`;
-  return `<div class="card ${smClass} ${card.color} ${animClass}" ${style}><div class="card-top">${card.rank}${card.suit}</div><div class="card-center">${card.suit}</div></div>`;
+  return `<div class="card ${smClass} ${card.color} ${animClass} ${hitClass}" ${style}><div class="card-top">${card.rank}${card.suit}</div><div class="card-center">${card.suit}</div></div>`;
+}
+
+function scoreFiveCardsClient(cards) {
+  const vals = cards.map(c => c.val).sort((a, b) => b - a);
+  const suits = cards.map(c => c.suit);
+  const isFlush = suits.every(s => s === suits[0]);
+  const uniqueVals = [...new Set(vals)];
+  let isStraight = false, straightHigh = 0;
+  if (uniqueVals.length === 5) {
+    if (uniqueVals[0] - uniqueVals[4] === 4) { isStraight = true; straightHigh = uniqueVals[0]; }
+    else if (uniqueVals.join(',') === '14,5,4,3,2') { isStraight = true; straightHigh = 5; }
+  }
+  const counts = {};
+  vals.forEach(v => { counts[v] = (counts[v] || 0) + 1; });
+  const groups = Object.entries(counts)
+    .map(([v, c]) => ({ val: Number(v), count: c }))
+    .sort((a, b) => b.count - a.count || b.val - a.val);
+
+  if (isStraight && isFlush) return { rank: 8, name: 'Straight Flush', tie: [straightHigh] };
+  if (groups[0].count === 4) return { rank: 7, name: 'Four of a Kind', tie: [groups[0].val, groups[1].val] };
+  if (groups[0].count === 3 && groups[1].count === 2) return { rank: 6, name: 'Full House', tie: [groups[0].val, groups[1].val] };
+  if (isFlush) return { rank: 5, name: 'Flush', tie: vals };
+  if (isStraight) return { rank: 4, name: 'Straight', tie: [straightHigh] };
+  if (groups[0].count === 3) return { rank: 3, name: 'Three of a Kind', tie: [groups[0].val, groups[1].val, groups[2].val] };
+  if (groups[0].count === 2 && groups[1].count === 2) return { rank: 2, name: 'Two Pair', tie: [groups[0].val, groups[1].val, groups[2].val] };
+  if (groups[0].count === 2) return { rank: 1, name: 'One Pair', tie: [groups[0].val, groups[1].val, groups[2].val, groups[3].val] };
+  return { rank: 0, name: 'High Card', tie: vals };
+}
+
+function compareScoreClient(a, b) {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  for (let i = 0; i < Math.min(a.tie.length, b.tie.length); i++) {
+    if (a.tie[i] !== b.tie[i]) return a.tie[i] - b.tie[i];
+  }
+  return 0;
+}
+
+function computeBestFiveInfo(hand, communityCards) {
+  const validHand = (hand || []).filter(c => c && c !== 'hidden' && c.val);
+  const validBoard = (communityCards || []).filter(c => c && c !== 'hidden' && c.val);
+  if (validHand.length < 2) return null;
+
+  const combined = [...validHand, ...validBoard];
+  if (combined.length < 5) {
+    const [a, b] = validHand;
+    if (a.val === b.val) {
+      return { label: `One Pair (${a.rank})`, highlightKeys: new Set([cardKey(a), cardKey(b)]) };
+    }
+    const high = a.val >= b.val ? a : b;
+    return { label: `High Card (${high.rank})`, highlightKeys: new Set([cardKey(high)]) };
+  }
+
+  let bestScore = null;
+  let bestCombo = null;
+  const n = combined.length;
+
+  function pick(start, combo) {
+    if (combo.length === 5) {
+      const sc = scoreFiveCardsClient(combo);
+      if (!bestScore || compareScoreClient(sc, bestScore) > 0) {
+        bestScore = sc;
+        bestCombo = combo.slice();
+      }
+      return;
+    }
+    for (let i = start; i < n; i++) {
+      combo.push(combined[i]);
+      pick(i + 1, combo);
+      combo.pop();
+    }
+  }
+  pick(0, []);
+
+  if (!bestScore || !bestCombo) return null;
+  const keys = new Set(bestCombo.map(cardKey));
+  return { label: bestScore.name, highlightKeys: keys };
 }
 
 function saveSettings() {
@@ -138,8 +220,28 @@ function renderState(state) {
   document.getElementById('countdownDisplay').innerText =
     state.phase === 'countdown' ? `เริ่มใน ${state.countdownRemaining}s` : '';
 
+  const me = state.players.find(p => p.isSelf);
+  const canEvalMe =
+    me &&
+    !me.folded &&
+    !me.isSpectator &&
+    ['preflop', 'flop', 'turn', 'river', 'showdown'].includes(state.phase);
+  const bestInfo = canEvalMe ? computeBestFiveInfo(me.hand, state.communityCards) : null;
+  const hitKeys = bestInfo ? bestInfo.highlightKeys : new Set();
+
+  const rankBar = document.getElementById('myHandRankBar');
+  if (rankBar) {
+    if (bestInfo) {
+      rankBar.classList.remove('hidden');
+      rankBar.innerText = `ไพ่ดีที่สุดของคุณ: ${bestInfo.label}`;
+    } else {
+      rankBar.classList.add('hidden');
+      rankBar.innerText = '';
+    }
+  }
+
   document.getElementById('communityCards').innerHTML = state.communityCards
-    .map((c, i) => renderCard(c, false, i * 80, shouldAnimate))
+    .map((c, i) => renderCard(c, false, i * 80, shouldAnimate, hitKeys.has(cardKey(c))))
     .join('');
 
   const banner = document.getElementById('winnerBanner');
@@ -157,7 +259,6 @@ function renderState(state) {
     ? state.winnerHistory.map(h => `<div class="history-item"><strong>ตา ${h.round}:</strong> ${h.winners.join(', ')} — ${h.handName} (+${Number(h.share || 0).toLocaleString()})</div>`).join('')
     : 'ยังไม่มีผลการแข่งขัน';
 
-  const me = state.players.find(p => p.isSelf);
   if (me) {
     const bigEl = document.getElementById('myChipsBig');
     const pillEl = document.getElementById('myBankrollPill');
@@ -245,7 +346,7 @@ function renderState(state) {
           ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
         </div>
         <div class="seat-chips">${Number(p.chips || 0).toLocaleString()}</div>
-        <div class="cards-row">${showCards.map((c, i) => renderCard(c, true, (idx * 2 + i) * 60, shouldAnimate)).join('')}</div>
+        <div class="cards-row">${showCards.map((c, i) => renderCard(c, true, (idx * 2 + i) * 60, shouldAnimate, p.isSelf && hitKeys.has(cardKey(c)))).join('')}</div>
       </div>
     `;
   }).join('');
