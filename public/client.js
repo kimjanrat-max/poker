@@ -239,6 +239,7 @@ function renderState(state) {
         <div class="seat-name">
           <strong>${p.username}</strong>
           ${p.isSelf ? '<span class="you-tag">YOU</span>' : ''}
+          ${p.isSpectator ? '<span class="spec-tag">ดูอยู่</span>' : ''}
           ${p.isDealer ? '<span class="badge d">D</span>' : ''}
           ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
           ${p.isBB ? '<span class="badge bb">BB</span>' : ''}

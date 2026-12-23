@@ -20,9 +20,9 @@ function makeToken() {
 
 const USERS_CONFIG = [
   { username: 'Admin', role: 'admin', hash: hashCode('ADMIN-001') },
-  { username: 'Player1', role: 'player', hash: hashCode('P01') },
-  { username: 'Player2', role: 'player', hash: hashCode('P02') },
-  { username: 'Player3', role: 'player', hash: hashCode('P03') },
+  { username: 'Newton', role: 'player', hash: hashCode('P01') },
+  { username: 'Namkhneg', role: 'player', hash: hashCode('P02') },
+  { username: 'ICE', role: 'player', hash: hashCode('P03') },
   { username: 'Player4', role: 'player', hash: hashCode('P04') },
   { username: 'Player5', role: 'player', hash: hashCode('P05') },
   { username: 'Player6', role: 'player', hash: hashCode('P06') },
@@ -67,6 +67,7 @@ let gameState = {
   countdownRemaining: 0,
   winnerBanner: null,
   winnerHistory: [],
+  isAllInShootout: false,
   revealedPlayers: [],
   tableImage: null,
   dealSeq: 0,
@@ -158,20 +159,38 @@ function evaluateBestHand(cards) {
   return best;
 }
 
+function activeNonFoldedIndices() {
+  return gameState.players.map((p, i) => (!p.folded ? i : -1)).filter(i => i !== -1);
+}
+function canActIndices() {
+  return gameState.players.map((p, i) => (!p.folded && !p.allIn ? i : -1)).filter(i => i !== -1);
+}
+function isAllInShowdownActive() {
+  const contenders = activeNonFoldedIndices();
+  if (contenders.length < 2) return false;
+  const hasAllIn = contenders.some(i => gameState.players[i].allIn);
+  return hasAllIn && canActIndices().length <= 1;
+}
+
 function broadcastState() {
   pruneRevealedPlayers();
   const revealedSet = new Set(gameState.revealedPlayers);
+  const shootout = isAllInShowdownActive() || gameState.isAllInShootout;
 
   gameState.players.forEach((recipient) => {
     if (!recipient.connected || !recipient.socketId) return;
     const isAdmin = recipient.role === 'admin';
     const sanitizedPlayers = gameState.players.map((p, idx) => {
       const isSelf = p.username === recipient.username;
+      const isBust = (p.chips || 0) <= 0 && (p.bet || 0) === 0 && (p.contributed || 0) === 0;
       const isRevealedToAll = revealedSet.has(p.username);
+      const isContender = !p.folded && Array.isArray(p.hand) && p.hand.length === 2;
+
       const showCards =
-        isSelf ||
+        (!isBust && isSelf) ||
         isRevealedToAll ||
-        (['showdown', 'gameover'].includes(gameState.phase) && !p.folded);
+        (shootout && isContender) ||
+        (['showdown', 'gameover'].includes(gameState.phase) && !p.folded && Array.isArray(p.hand) && p.hand.length === 2);
 
       return {
         username: p.username,
@@ -183,6 +202,7 @@ function broadcastState() {
         lastGain: p.lastGain || 0,
         folded: p.folded,
         allIn: p.allIn,
+        isSpectator: (p.chips || 0) <= 0 && !p.allIn && (p.bet || 0) === 0,
         isSelf,
         isRevealedToAll: isAdmin ? isRevealedToAll : false,
         isTurn: idx === gameState.turnIndex && ['preflop', 'flop', 'turn', 'river'].includes(gameState.phase),
@@ -213,13 +233,6 @@ function broadcastState() {
       myUsername: recipient.username
     });
   });
-}
-
-function activeNonFoldedIndices() {
-  return gameState.players.map((p, i) => (!p.folded ? i : -1)).filter(i => i !== -1);
-}
-function canActIndices() {
-  return gameState.players.map((p, i) => (!p.folded && !p.allIn ? i : -1)).filter(i => i !== -1);
 }
 
 function startTurnTimer() {
@@ -259,6 +272,7 @@ function resetGameToLobby(reasonMessage) {
   gameState.countdownRemaining = 0;
   gameState.winnerBanner = null;
   gameState.winnerHistory = [];
+  gameState.isAllInShootout = false;
   gameState.revealedPlayers = [];
   gameState.players.forEach((p) => {
     p.chips = gameState.settings.startingChips;
@@ -271,6 +285,8 @@ function resetGameToLobby(reasonMessage) {
 function startNewHand() {
   clearAllTimers();
   gameState.revealedPlayers = [];
+  gameState.isAllInShootout = false;
+
   const funded = gameState.players.filter(p => p.chips > 0);
   if (funded.length < 2) {
     gameState.phase = 'gameover';
@@ -278,7 +294,7 @@ function startNewHand() {
     const totalTableChips = gameState.players.reduce((s, p) => s + p.chips, 0) + gameState.pot;
     const champIdx = gameState.players.reduce((best, p, i) => (p.chips > gameState.players[best].chips ? i : best), 0);
     const champ = gameState.players[champIdx];
-    gameState.players.forEach((p, i) => { p.chips = i === champIdx ? totalTableChips : 0; p.bet = 0; p.contributed = 0; });
+    gameState.players.forEach((p, i) => { p.chips = i === champIdx ? totalTableChips : 0; p.bet = 0; p.contributed = 0; p.hand = []; });
     gameState.pot = 0;
     gameState.winnerBanner = {
       winners: champ ? [champ.username] : ['-'],
@@ -419,8 +435,8 @@ function finishHandWithWinners(fallbackIndices, handName) {
   });
 
   gameState.roundCount += 1;
-  const hasZeroPlayer = gameState.players.some(p => p.chips <= 0);
-  const isGameOver = gameState.settings.endOnZeroChips && hasZeroPlayer;
+  const fundedAfter = gameState.players.filter(p => p.chips > 0);
+  const isGameOver = gameState.settings.endOnZeroChips && fundedAfter.length <= 1;
 
   const effectiveName = contenders.length === 1 ? 'คู่แข่งหมอบทั้งหมด' : (topScore ? topScore.name : handName);
   const totalPaid = payouts.reduce((s, v) => s + v, 0);
@@ -433,6 +449,7 @@ function finishHandWithWinners(fallbackIndices, handName) {
   gameState.winnerBanner = banner;
   gameState.winnerHistory = [banner, ...gameState.winnerHistory].slice(0, 8);
   gameState.pot = 0;
+  gameState.isAllInShootout = false;
 
   if (isGameOver) {
     gameState.phase = 'gameover';
@@ -468,6 +485,7 @@ function advancePhase() {
   }
 
   if (canActIndices().length <= 1) {
+    if (isAllInShowdownActive()) gameState.isAllInShootout = true;
     gameState.turnIndex = -1; broadcastState();
     autoNextHandle = setTimeout(() => advancePhase(), 1200);
     return;
@@ -515,6 +533,7 @@ function handlePlayerAction(username, action, amount) {
   const needToAct = canActIndices();
   const roundComplete = needToAct.every(i => gameState.players[i].acted && gameState.players[i].bet === gameState.currentBet);
   if (roundComplete || needToAct.length === 0) {
+    if (isAllInShowdownActive()) gameState.isAllInShootout = true;
     clearAllTimers(); gameState.turnIndex = -1; broadcastState();
     autoNextHandle = setTimeout(() => advancePhase(), 800);
     return;
@@ -592,6 +611,7 @@ io.on('connection', (socket) => {
     gameState.players.forEach(p => { p.chips = gameState.settings.startingChips; p.lastGain = 0; p.contributed = 0; });
     gameState.winnerHistory = [];
     gameState.revealedPlayers = [];
+    gameState.isAllInShootout = false;
     gameState.dealerIndex = -1;
     gameState.roundCount = 0;
     gameState.countdownRemaining = gameState.settings.countdownSec;

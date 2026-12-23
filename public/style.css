@@ -93,6 +93,7 @@ button:disabled { opacity: 0.38; cursor: not-allowed; }
 .player-seat.offline { border-style: dashed; opacity: 0.65; }
 
 .you-tag { background: #ffd43b; color: #111; font-size: 9px; padding: 1px 4px; border-radius: 4px; margin-left: 2px; font-weight: 900; }
+.spec-tag { background: #475569; color: #f8fafc; font-size: 9px; padding: 1px 5px; border-radius: 4px; margin-left: 3px; font-weight: 800; }
 .badge { display: inline-block; font-size: 9px; padding: 1px 4px; border-radius: 4px; color: #fff; font-weight: 800; margin-left: 2px; }
 .badge.d { background: #e67e22; }
 .badge.sb { background: #2980b9; }
