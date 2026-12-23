@@ -1,0 +1,185 @@
+const socket = io();
+const STORAGE_KEY = 'poker_session_token';
+let adminPeek = false;
+let betLimits = { min: 20, max: 1000, pot: 0 };
+
+socket.on('connect', () => {
+  const savedToken = sessionStorage.getItem(STORAGE_KEY);
+  if (savedToken) {
+    socket.emit('login', { token: savedToken }, (res) => {
+      if (res && res.ok) enterGameUI(res);
+      else sessionStorage.removeItem(STORAGE_KEY);
+    });
+  }
+});
+
+function enterGameUI(res) {
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('gameView').classList.remove('hidden');
+  document.getElementById('myName').innerText = res.username + (res.role === 'admin' ? ' (Admin)' : '');
+  if (res.role === 'admin') document.getElementById('btnAdminDrawer').classList.remove('hidden');
+}
+
+function login() {
+  const code = document.getElementById('codeInput').value;
+  socket.emit('login', { code }, (res) => {
+    if (!res.ok) {
+      document.getElementById('loginError').innerText = res.message;
+      return;
+    }
+    sessionStorage.setItem(STORAGE_KEY, res.token);
+    enterGameUI(res);
+  });
+}
+
+function toggleDrawer(id) {
+  document.getElementById(id).classList.toggle('hidden');
+}
+
+function renderCard(card, small = false) {
+  const smClass = small ? 'sm' : '';
+  if (card === 'hidden') return `<div class="card ${smClass} back"></div>`;
+  return `<div class="card ${smClass} ${card.color}"><div class="card-top">${card.rank}${card.suit}</div><div class="card-center">${card.suit}</div></div>`;
+}
+
+function saveSettings() {
+  socket.emit('adminUpdateSettings', {
+    countdownSec: document.getElementById('setCountdown').value,
+    turnTimeSec: document.getElementById('setTurnTime').value,
+    startingChips: document.getElementById('setStartChips').value,
+    smallBlind: document.getElementById('setSB').value,
+    bigBlind: document.getElementById('setBB').value,
+    increaseEveryRounds: document.getElementById('setRounds').value,
+    blindMultiplier: 2,
+    endOnZeroChips: document.getElementById('setEndOnZero').checked
+  });
+}
+
+function startGame() { socket.emit('adminStartGame'); toggleDrawer('adminDrawer'); }
+
+function resetGame() {
+  document.getElementById('winnerHistory').innerHTML = 'ยังไม่มีผลการแข่งขัน';
+  document.getElementById('winnerBanner').classList.add('hidden');
+  socket.emit('adminResetGame');
+  toggleDrawer('adminDrawer');
+}
+
+function togglePeek() {
+  adminPeek = !adminPeek;
+  document.getElementById('peekBtn').innerText = `ดูไพ่ทุกคน: ${adminPeek ? 'เปิด' : 'ปิด'}`;
+  if (window.lastState) renderState(window.lastState);
+}
+
+function syncBet(val) {
+  let num = parseInt(val, 10) || betLimits.min;
+  if (num < betLimits.min) num = betLimits.min;
+  if (num > betLimits.max) num = betLimits.max;
+  document.getElementById('raiseSlider').value = num;
+  document.getElementById('raiseInput').value = num;
+  document.getElementById('btnRaiseVal').innerText = num;
+}
+
+function setQuickBet(type) {
+  if (type === 'min') syncBet(betLimits.min);
+  else if (type === 'half') syncBet(Math.round(betLimits.pot / 2));
+  else if (type === 'pot') syncBet(betLimits.pot);
+  else if (type === 'allin') syncBet(betLimits.max);
+}
+
+function sendAction(action) {
+  socket.emit('playerAction', { action, amount: document.getElementById('raiseInput').value });
+}
+
+function renderState(state) {
+  window.lastState = state;
+  document.getElementById('phaseText').innerText = state.phase.toUpperCase();
+  document.getElementById('startChipsText').innerText = state.settings.startingChips;
+  document.getElementById('potText').innerText = state.pot;
+  document.getElementById('blindText').innerText = `${state.settings.smallBlind}/${state.settings.bigBlind}`;
+  document.getElementById('roundText').innerText = state.roundCount;
+  document.getElementById('countdownDisplay').innerText =
+    state.phase === 'countdown' ? `เริ่มใน ${state.countdownRemaining}s` : '';
+
+  document.getElementById('communityCards').innerHTML = state.communityCards.map(c => renderCard(c, false)).join('');
+
+  const banner = document.getElementById('winnerBanner');
+  if (state.winnerBanner) {
+    banner.classList.remove('hidden');
+    banner.innerText = state.winnerBanner.isGameOver
+      ? `จบเกม! แชมป์: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName})`
+      : `ตา ${state.winnerBanner.round} ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) +${state.winnerBanner.share}`;
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  const histEl = document.getElementById('winnerHistory');
+  histEl.innerHTML = (state.winnerHistory && state.winnerHistory.length)
+    ? state.winnerHistory.map(h => `<div class="history-item"><strong>ตา ${h.round}:</strong> ${h.winners.join(', ')} — ${h.handName} (+${h.share})</div>`).join('')
+    : 'ยังไม่มีผลการแข่งขัน';
+
+  // หมุนให้ตัวเราอยู่ตำแหน่งล่างสุด (Math.PI / 2)
+  const seatsLayer = document.getElementById('seatsLayer');
+  const count = state.players.length || 1;
+  const selfIdx = Math.max(0, state.players.findIndex(p => p.isSelf));
+  const isNarrow = window.innerWidth < 768;
+  const rx = isNarrow ? 36 : 41;
+  const ry = isNarrow ? 37 : 39;
+
+  const totalTurn = Math.max(1, state.turnTimeSec || 20);
+  const pct = Math.max(0, Math.min(100, (state.turnRemaining / totalTurn) * 100));
+  const barColor = pct > 50 ? '#27ae60' : (pct > 25 ? '#f1c40f' : '#e74c3c');
+
+  seatsLayer.innerHTML = state.players.map((p, idx) => {
+    const relIdx = (idx - selfIdx + count) % count;
+    const angle = (relIdx / count) * (Math.PI * 2) + Math.PI / 2;
+    const leftPct = 50 + Math.cos(angle) * rx;
+    const topPct = 50 + Math.sin(angle) * ry;
+    const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand) ? p.adminPeekHand : p.hand;
+
+    return `
+      <div class="player-seat ${p.isSelf ? 'self' : ''} ${p.isTurn ? 'turn' : ''} ${p.folded ? 'folded' : ''} ${!p.connected ? 'offline' : ''}"
+           style="left:${leftPct}%; top:${topPct}%;">
+        ${p.lastGain > 0 ? `<div class="gain-pop">+${p.lastGain}</div>` : ''}
+        ${p.isTurn ? `
+          <div class="head-timer">
+            <div class="head-timer-fill" style="width:${pct}%; background:${barColor};"></div>
+            <span class="head-timer-text">${state.turnRemaining}s</span>
+          </div>` : ''}
+        <div class="seat-name">
+          <strong>${p.username}</strong>
+          ${p.isSelf ? '<span class="you-tag">YOU</span>' : ''}
+          ${p.isDealer ? '<span class="badge d">D</span>' : ''}
+          ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
+          ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
+        </div>
+        <div class="seat-chips">${p.chips} | ลง ${p.bet}</div>
+        <div class="cards-row">${showCards.map(c => renderCard(c, true)).join('')}</div>
+      </div>
+    `;
+  }).join('');
+
+  const me = state.players.find(p => p.isSelf);
+  const isMyTurn = me && me.isTurn;
+  document.getElementById('btnFold').disabled = !isMyTurn;
+  document.getElementById('btnCall').disabled = !isMyTurn;
+  document.getElementById('btnRaise').disabled = !isMyTurn || (me && me.chips === 0);
+
+  if (me) {
+    const toCall = Math.max(0, state.currentBet - me.bet);
+    document.getElementById('btnCall').innerText = toCall === 0 ? 'ผ่าน' : `ตาม ${toCall}`;
+    const maxBet = me.chips + me.bet;
+    const minBet = Math.min(maxBet, state.currentBet + state.settings.bigBlind);
+    betLimits = { min: minBet, max: maxBet, pot: state.pot };
+    const slider = document.getElementById('raiseSlider');
+    slider.min = minBet;
+    slider.max = maxBet;
+    slider.step = Math.max(1, state.settings.smallBlind);
+    syncBet(parseInt(document.getElementById('raiseInput').value, 10) || minBet);
+  }
+}
+
+socket.on('stateUpdate', renderState);
+socket.on('systemMessage', (msg) => {
+  document.getElementById('sysMsg').innerText = msg;
+  setTimeout(() => { document.getElementById('sysMsg').innerText = ''; }, 4000);
+});

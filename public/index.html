@@ -4,451 +4,101 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Private Poker Room</title>
-  <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-      background: #0b1d14;
-      color: #fff;
-      margin: 0;
-      padding: 10px;
-      text-align: center;
-      font-size: 15px;
-      touch-action: manipulation;
-    }
-    .hidden { display: none !important; }
-    .login-box {
-      max-width: 400px;
-      margin: 16vh auto;
-      background: #173b29;
-      padding: 28px;
-      border-radius: 16px;
-      border: 1px solid rgba(212,175,55,0.45);
-    }
-    input, button {
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: none;
-      font-size: 15px;
-      margin: 4px;
-    }
-    input[type="number"] {
-      background: #11241b;
-      color: #fff;
-      border: 1px solid rgba(255,255,255,0.22);
-      width: 76px;
-      text-align: center;
-    }
-    button { background: #d4af37; color: #111; font-weight: bold; cursor: pointer; }
-    button:hover { background: #f3ce52; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    button.danger { background: #c0392b; color: #fff; }
-    button.reset { background: #e67e22; color: #fff; }
-    button.peek { background: #8e44ad; color: #fff; }
-    button.raise { background: #27ae60; color: #fff; }
-
-    .top-header { font-size: clamp(18px, 3vw, 24px); font-weight: 700; margin: 4px 0; color: #f9e79f; }
-    .msg { color: #f1c40f; font-weight: bold; min-height: 22px; font-size: 15px; margin: 4px 0; }
-
-    details.admin-wrap {
-      max-width: 1200px;
-      margin: 6px auto 10px;
-      text-align: left;
-    }
-    details.admin-wrap summary {
-      cursor: pointer;
-      background: rgba(0,0,0,0.65);
-      border: 1px solid #d4af37;
-      border-radius: 10px;
-      padding: 8px 14px;
-      color: #f9e79f;
-      font-weight: bold;
-    }
-    .admin-panel {
-      background: rgba(0,0,0,0.78);
-      border: 1px solid rgba(212,175,55,0.7);
-      border-radius: 12px;
-      padding: 12px;
-      margin-top: 6px;
-      font-size: 14px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-    }
-
-    .table-wrapper {
-      position: relative;
-      width: min(1160px, 98vw);
-      height: clamp(360px, 60vh, 600px);
-      margin: 10px auto;
-      background: radial-gradient(circle, #22794c 0%, #0e3a23 76%);
-      border: clamp(10px, 2vw, 18px) solid #4e2f19;
-      border-radius: 999px;
-      box-shadow: inset 0 0 50px rgba(0,0,0,0.65), 0 12px 30px rgba(0,0,0,0.6);
-    }
-    .center-board {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      text-align: center;
-      width: min(560px, 78%);
-    }
-    .meta-line {
-      font-size: clamp(11px, 1.8vw, 15px);
-      background: rgba(0,0,0,0.5);
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 999px;
-      margin-bottom: 6px;
-    }
-    .pot-badge {
-      display: inline-block;
-      background: rgba(0,0,0,0.78);
-      border: 2px solid #f1c40f;
-      color: #f1c40f;
-      padding: 4px 18px;
-      border-radius: 24px;
-      font-weight: bold;
-      margin-bottom: 8px;
-      font-size: clamp(15px, 2.5vw, 21px);
-    }
-    .cards-row { display: flex; justify-content: center; gap: 5px; min-height: 62px; }
-    .card {
-      width: clamp(38px, 6vw, 64px);
-      height: clamp(54px, 8.8vw, 92px);
-      background: #fff;
-      border-radius: 7px;
-      border: 1px solid #bbb;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 4px;
-      font-weight: bold;
-    }
-    .card.sm { width: clamp(28px, 4.4vw, 46px); height: clamp(40px, 6.4vw, 66px); padding: 2px; }
-    .card.red { color: #d62828; }
-    .card.black { color: #111; }
-    .card.back {
-      background: repeating-linear-gradient(45deg, #2c3e50, #2c3e50 6px, #34495e 6px, #34495e 12px);
-      border-color: #fff;
-    }
-    .card-top { text-align: left; font-size: clamp(10px, 1.5vw, 15px); line-height: 1; }
-    .card-center { font-size: clamp(16px, 3vw, 30px); line-height: 1; }
-    .card.sm .card-center { font-size: clamp(13px, 2.1vw, 21px); }
-
-    .player-seat {
-      position: absolute;
-      transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.85);
-      border: 2px solid rgba(255,255,255,0.3);
-      border-radius: 12px;
-      padding: 6px 8px;
-      width: clamp(104px, 16vw, 170px);
-    }
-    .player-seat.turn { border-color: #f1c40f; box-shadow: 0 0 18px #f1c40f; }
-    .player-seat.folded { opacity: 0.45; }
-
-    .head-timer {
-      position: absolute;
-      top: -24px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #e74c3c;
-      color: #fff;
-      font-weight: bold;
-      font-size: 12px;
-      padding: 2px 10px;
-      border-radius: 12px;
-      border: 1px solid #fff;
-      white-space: nowrap;
-    }
-    .badge { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 4px; color: #fff; font-weight: bold; }
-    .badge.d { background: #e67e22; }
-    .badge.sb { background: #2980b9; }
-    .badge.bb { background: #c0392b; }
-    .gain-pill { display: inline-block; margin-top: 2px; background: #27ae60; color: #fff; font-size: 11px; font-weight: bold; padding: 1px 7px; border-radius: 999px; }
-
-    .winner-banner {
-      background: linear-gradient(90deg, #b7950b, #f9e79f, #b7950b);
-      color: #111;
-      font-weight: 800;
-      padding: 8px 14px;
-      border-radius: 10px;
-      margin-top: 8px;
-      font-size: clamp(13px, 2.2vw, 19px);
-    }
-
-    .bottom-grid {
-      display: grid;
-      grid-template-columns: 1fr 320px;
-      gap: 12px;
-      max-width: 1160px;
-      margin: 10px auto;
-      align-items: start;
-    }
-    @media (max-width: 900px) { .bottom-grid { grid-template-columns: 1fr; } }
-
-    .action-bar { background: rgba(0,0,0,0.76); border-radius: 14px; padding: 14px; }
-    .slider-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
-    #raiseSlider { width: min(300px, 78vw); height: 28px; cursor: pointer; }
-    .raise-display { font-size: 20px; font-weight: bold; color: #f1c40f; min-width: 64px; }
-    .quick-bets button { background: #2c3e50; color: #fff; padding: 10px 14px; font-size: 14px; }
-    .action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-    .action-buttons button { flex: 1 1 140px; padding: 14px 16px; font-size: 16px; }
-
-    .history-box { background: rgba(0,0,0,0.76); border: 1px solid rgba(212,175,55,0.35); border-radius: 14px; padding: 12px 14px; text-align: left; font-size: 14px; }
-    .history-box h4 { margin: 0 0 8px; color: #f1c40f; }
-    .history-item { padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
-    .history-item:last-child { border-bottom: none; }
-  </style>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-
   <div id="loginView" class="login-box">
-    <h2 style="margin-top:0;">เข้าห้อง Poker</h2>
-    <p style="font-size:14px; color:#d5e8de;">Admin: ADMIN-001 | ผู้เล่น: P01 - P09</p>
-    <input id="codeInput" type="password" placeholder="กรอกรหัสเข้าห้อง" style="width:100%; max-width:260px;" />
-    <br/>
-    <button onclick="login()" style="width:100%; max-width:260px; padding:12px;">เข้าสู่ห้อง</button>
+    <h2>เข้าห้อง Poker</h2>
+    <p class="hint">Admin: ADMIN-001 | ผู้เล่น: P01 - P09</p>
+    <input id="codeInput" type="password" placeholder="กรอกรหัสเข้าห้อง" />
+    <button onclick="login()" class="btn-gold full">เข้าสู่ห้อง</button>
     <div id="loginError" class="msg"></div>
   </div>
 
-  <div id="gameView" class="hidden">
-    <div class="top-header">โต๊ะ Poker ส่วนตัว | คุณคือ: <span id="myName"></span></div>
-    <div id="sysMsg" class="msg"></div>
-
-    <details id="adminDetails" class="admin-wrap hidden" open>
-      <summary>แผงควบคุม Admin (กดพับ/เปิดบนมือถือ)</summary>
-      <div class="admin-panel">
-        เริ่มใน <input id="setCountdown" type="number" value="5" />
-        เทิร์น(วิ) <input id="setTurnTime" type="number" value="20" />
-        งบเริ่ม <input id="setStartChips" type="number" value="1000" />
-        SB <input id="setSB" type="number" value="10" style="width:62px;" />
-        BB <input id="setBB" type="number" value="20" style="width:62px;" />
-        เพิ่มทุก(ตา) <input id="setRounds" type="number" value="2" style="width:58px;" />
-        <label style="font-size:13px;"><input id="setEndOnZero" type="checkbox" checked /> จบเกมเมื่อมีคนชิป 0</label>
-        <button onclick="saveSettings()">บันทึกตั้งค่า</button>
-        <button onclick="startGame()">เริ่มเกมใหม่ (Start)</button>
-        <button class="reset" onclick="resetGame()">Reset เกมใหม่</button>
-        <button id="peekBtn" class="peek" onclick="togglePeek()">ดูไพ่ทุกคน: ปิด</button>
+  <div id="gameView" class="app-shell hidden">
+    <header class="top-bar">
+      <div class="brand">โต๊ะ Poker | <span id="myName"></span></div>
+      <div id="sysMsg" class="msg"></div>
+      <div class="top-actions">
+        <button id="btnAdminDrawer" class="btn-ghost hidden" onclick="toggleDrawer('adminDrawer')">Admin</button>
+        <button class="btn-ghost" onclick="toggleDrawer('historyDrawer')">ประวัติ</button>
       </div>
-    </details>
+    </header>
 
-    <div class="table-wrapper">
-      <div class="center-board">
-        <div class="meta-line">
-          <strong id="phaseText">LOBBY</strong> |
-          งบ: <strong id="startChipsText">1000</strong> |
-          Blind: <strong id="blindText">10/20</strong> |
-          ตา: <strong id="roundText">0</strong>
+    <main class="table-stage">
+      <div class="table-wrapper">
+        <div class="center-board">
+          <div class="meta-line">
+            <strong id="phaseText">LOBBY</strong> ·
+            งบ <strong id="startChipsText">1000</strong> ·
+            Blind <strong id="blindText">10/20</strong> ·
+            ตา <strong id="roundText">0</strong>
+          </div>
+          <div class="pot-badge">Pot: <span id="potText">0</span></div>
+          <div id="countdownDisplay" class="countdown"></div>
+          <div id="communityCards" class="cards-row"></div>
+          <div id="winnerBanner" class="winner-banner hidden"></div>
         </div>
-        <br/>
-        <div class="pot-badge">กองกลาง (Pot): <span id="potText">0</span></div>
-        <div id="countdownDisplay" style="font-size:20px; color:#f1c40f; font-weight:bold;"></div>
-        <div id="communityCards" class="cards-row"></div>
-        <div id="winnerBanner" class="winner-banner hidden"></div>
+        <div id="seatsLayer"></div>
       </div>
-      <div id="seatsLayer"></div>
-    </div>
+    </main>
 
-    <div class="bottom-grid">
-      <div class="action-bar">
-        <div class="quick-bets">
-          <button onclick="setQuickBet('min')">Min</button>
-          <button onclick="setQuickBet('half')">1/2 Pot</button>
-          <button onclick="setQuickBet('pot')">Pot</button>
-          <button onclick="setQuickBet('allin')">All-in</button>
-        </div>
-        <div class="slider-wrap">
-          <span>เกทับ:</span>
+    <footer class="action-bar">
+      <div class="quick-bets">
+        <button onclick="setQuickBet('min')">Min</button>
+        <button onclick="setQuickBet('half')">1/2 Pot</button>
+        <button onclick="setQuickBet('pot')">Pot</button>
+        <button onclick="setQuickBet('allin')">All-in</button>
+        <div class="slider-inline">
           <input id="raiseSlider" type="range" min="20" max="1000" step="10" value="40" oninput="syncBet(this.value)" />
-          <span id="raiseAmountText" class="raise-display">40</span>
           <input id="raiseInput" type="number" value="40" oninput="syncBet(this.value)" />
         </div>
-        <div class="action-buttons">
-          <button id="btnFold" class="danger" onclick="sendAction('fold')">หมอบ (Fold)</button>
-          <button id="btnCall" onclick="sendAction('call')">ผ่าน / ตาม (Check/Call)</button>
-          <button id="btnRaise" class="raise" onclick="sendAction('raise')">เกทับ (Raise <span id="btnRaiseVal">40</span>)</button>
-        </div>
       </div>
+      <div class="action-buttons">
+        <button id="btnFold" class="btn-danger" onclick="sendAction('fold')">หมอบ</button>
+        <button id="btnCall" class="btn-gold" onclick="sendAction('call')">ตาม / ผ่าน</button>
+        <button id="btnRaise" class="btn-raise" onclick="sendAction('raise')">เกทับ <span id="btnRaiseVal">40</span></button>
+      </div>
+    </footer>
+  </div>
 
-      <div class="history-box">
-        <h4>ประกาศผู้ชนะย้อนหลัง</h4>
-        <div id="winnerHistory">ยังไม่มีผลการแข่งขัน</div>
+  <!-- Drawer Admin -->
+  <div id="adminDrawer" class="drawer hidden">
+    <div class="drawer-card">
+      <div class="drawer-head">
+        <strong>แผงควบคุม Admin</strong>
+        <button class="btn-ghost" onclick="toggleDrawer('adminDrawer')">ปิด</button>
       </div>
+      <div class="admin-grid">
+        <label>เริ่มใน(วิ) <input id="setCountdown" type="number" value="5" /></label>
+        <label>เทิร์น(วิ) <input id="setTurnTime" type="number" value="20" /></label>
+        <label>งบเริ่ม <input id="setStartChips" type="number" value="1000" /></label>
+        <label>SB <input id="setSB" type="number" value="10" /></label>
+        <label>BB <input id="setBB" type="number" value="20" /></label>
+        <label>เพิ่มทุก(ตา) <input id="setRounds" type="number" value="2" /></label>
+      </div>
+      <label class="check-row"><input id="setEndOnZero" type="checkbox" checked /> จบเกมเมื่อมีคนชิป 0</label>
+      <div class="drawer-btns">
+        <button class="btn-gold" onclick="saveSettings()">บันทึก</button>
+        <button class="btn-raise" onclick="startGame()">เริ่มเกมใหม่</button>
+        <button class="btn-reset" onclick="resetGame()">Reset เกม</button>
+        <button id="peekBtn" class="btn-peek" onclick="togglePeek()">ดูไพ่ทุกคน: ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drawer ประวัติ -->
+  <div id="historyDrawer" class="drawer hidden">
+    <div class="drawer-card">
+      <div class="drawer-head">
+        <strong>ประกาศผู้ชนะย้อนหลัง</strong>
+        <button class="btn-ghost" onclick="toggleDrawer('historyDrawer')">ปิด</button>
+      </div>
+      <div id="winnerHistory">ยังไม่มีผลการแข่งขัน</div>
     </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script>
-    const socket = io();
-    let adminPeek = false;
-    let betLimits = { min: 20, max: 1000, pot: 0 };
-
-    function login() {
-      const code = document.getElementById('codeInput').value;
-      socket.emit('login', code, (res) => {
-        if (!res.ok) {
-          document.getElementById('loginError').innerText = res.message;
-          return;
-        }
-        document.getElementById('loginView').classList.add('hidden');
-        document.getElementById('gameView').classList.remove('hidden');
-        document.getElementById('myName').innerText = res.username + (res.role === 'admin' ? ' (Admin)' : '');
-        if (res.role === 'admin') {
-          const el = document.getElementById('adminDetails');
-          el.classList.remove('hidden');
-          if (window.innerWidth < 768) el.removeAttribute('open');
-        }
-      });
-    }
-
-    function renderCard(card, small = false) {
-      const smClass = small ? 'sm' : '';
-      if (card === 'hidden') return `<div class="card ${smClass} back"></div>`;
-      return `
-        <div class="card ${smClass} ${card.color}">
-          <div class="card-top">${card.rank}${card.suit}</div>
-          <div class="card-center">${card.suit}</div>
-        </div>
-      `;
-    }
-
-    function saveSettings() {
-      socket.emit('adminUpdateSettings', {
-        countdownSec: document.getElementById('setCountdown').value,
-        turnTimeSec: document.getElementById('setTurnTime').value,
-        startingChips: document.getElementById('setStartChips').value,
-        smallBlind: document.getElementById('setSB').value,
-        bigBlind: document.getElementById('setBB').value,
-        increaseEveryRounds: document.getElementById('setRounds').value,
-        blindMultiplier: 2,
-        endOnZeroChips: document.getElementById('setEndOnZero').checked
-      });
-    }
-
-    function startGame() { socket.emit('adminStartGame'); }
-
-    function resetGame() {
-      document.getElementById('winnerHistory').innerHTML = 'ยังไม่มีผลการแข่งขัน';
-      document.getElementById('winnerBanner').classList.add('hidden');
-      socket.emit('adminResetGame');
-    }
-
-    function togglePeek() {
-      adminPeek = !adminPeek;
-      document.getElementById('peekBtn').innerText = `ดูไพ่ทุกคน: ${adminPeek ? 'เปิด' : 'ปิด'}`;
-      if (window.lastState) renderState(window.lastState);
-    }
-
-    function syncBet(val) {
-      let num = parseInt(val, 10) || betLimits.min;
-      if (num < betLimits.min) num = betLimits.min;
-      if (num > betLimits.max) num = betLimits.max;
-      document.getElementById('raiseSlider').value = num;
-      document.getElementById('raiseInput').value = num;
-      document.getElementById('raiseAmountText').innerText = num;
-      document.getElementById('btnRaiseVal').innerText = num;
-    }
-
-    function setQuickBet(type) {
-      if (type === 'min') syncBet(betLimits.min);
-      else if (type === 'half') syncBet(Math.round(betLimits.pot / 2));
-      else if (type === 'pot') syncBet(betLimits.pot);
-      else if (type === 'allin') syncBet(betLimits.max);
-    }
-
-    function sendAction(action) {
-      socket.emit('playerAction', { action, amount: document.getElementById('raiseInput').value });
-    }
-
-    function renderState(state) {
-      window.lastState = state;
-      document.getElementById('phaseText').innerText = state.phase.toUpperCase();
-      document.getElementById('startChipsText').innerText = state.settings.startingChips;
-      document.getElementById('potText').innerText = state.pot;
-      document.getElementById('blindText').innerText = `${state.settings.smallBlind}/${state.settings.bigBlind}`;
-      document.getElementById('roundText').innerText = state.roundCount;
-      document.getElementById('countdownDisplay').innerText =
-        state.phase === 'countdown' ? `เริ่มเกมใน ${state.countdownRemaining} วินาที...` : '';
-
-      document.getElementById('communityCards').innerHTML = state.communityCards.map(c => renderCard(c, false)).join('');
-
-      const banner = document.getElementById('winnerBanner');
-      if (state.winnerBanner) {
-        banner.classList.remove('hidden');
-        banner.innerText = state.winnerBanner.isGameOver
-          ? `จบเกม! แชมป์โต๊ะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) — กดเริ่มเกมใหม่เพื่อเล่นต่อ`
-          : `ตาที่ ${state.winnerBanner.round} ผู้ชนะ: ${state.winnerBanner.winners.join(', ')} (${state.winnerBanner.handName}) รับ Pot +${state.winnerBanner.share}`;
-      } else {
-        banner.classList.add('hidden');
-      }
-
-      const histEl = document.getElementById('winnerHistory');
-      if (state.winnerHistory && state.winnerHistory.length) {
-        histEl.innerHTML = state.winnerHistory.map(h =>
-          `<div class="history-item"><strong>ตาที่ ${h.round}:</strong> ${h.winners.join(', ')} — ${h.handName} (+${h.share})</div>`
-        ).join('');
-      } else {
-        histEl.innerText = 'ยังไม่มีผลการแข่งขัน';
-      }
-
-      const seatsLayer = document.getElementById('seatsLayer');
-      const count = state.players.length || 1;
-      const isNarrow = window.innerWidth < 768;
-      const rx = isNarrow ? 39 : 42;
-      const ry = isNarrow ? 38 : 40;
-
-      seatsLayer.innerHTML = state.players.map((p, idx) => {
-        const angle = (idx / count) * (Math.PI * 2) - Math.PI / 2;
-        const leftPct = 50 + Math.cos(angle) * rx;
-        const topPct = 50 + Math.sin(angle) * ry;
-        const showCards = (state.myRole === 'admin' && adminPeek && p.adminPeekHand) ? p.adminPeekHand : p.hand;
-
-        return `
-          <div class="player-seat ${p.isTurn ? 'turn' : ''} ${p.folded ? 'folded' : ''}" style="left:${leftPct}%; top:${topPct}%;">
-            ${p.isTurn ? `<div class="head-timer">⏱ ${state.turnRemaining}s</div>` : ''}
-            <div style="font-size:13px;">
-              <strong>${p.username}</strong>
-              ${p.isDealer ? '<span class="badge d">D</span>' : ''}
-              ${p.isSB ? '<span class="badge sb">SB</span>' : ''}
-              ${p.isBB ? '<span class="badge bb">BB</span>' : ''}
-            </div>
-            <div style="font-size:12px; color:#f1c40f;">ชิป: ${p.chips} | ลง: ${p.bet}</div>
-            ${p.lastGain > 0 ? `<div class="gain-pill">+${p.lastGain}</div>` : ''}
-            <div class="cards-row" style="min-height:42px; margin-top:3px;">${showCards.map(c => renderCard(c, true)).join('')}</div>
-          </div>
-        `;
-      }).join('');
-
-      const me = state.players.find(p => p.isSelf);
-      const isMyTurn = me && me.isTurn;
-      document.getElementById('btnFold').disabled = !isMyTurn;
-      document.getElementById('btnCall').disabled = !isMyTurn;
-      document.getElementById('btnRaise').disabled = !isMyTurn || (me && me.chips === 0);
-
-      if (me) {
-        const toCall = Math.max(0, state.currentBet - me.bet);
-        document.getElementById('btnCall').innerText = toCall === 0 ? 'ผ่าน (Check)' : `ตาม (Call ${toCall})`;
-        const maxBet = me.chips + me.bet;
-        const minBet = Math.min(maxBet, state.currentBet + state.settings.bigBlind);
-        betLimits = { min: minBet, max: maxBet, pot: state.pot };
-        const slider = document.getElementById('raiseSlider');
-        slider.min = minBet;
-        slider.max = maxBet;
-        slider.step = Math.max(1, state.settings.smallBlind);
-        syncBet(parseInt(document.getElementById('raiseInput').value, 10) || minBet);
-      }
-    }
-
-    socket.on('stateUpdate', renderState);
-    socket.on('systemMessage', (msg) => {
-      document.getElementById('sysMsg').innerText = msg;
-      setTimeout(() => { document.getElementById('sysMsg').innerText = ''; }, 4500);
-    });
-  </script>
+  <script src="/client.js"></script>
 </body>
 </html>
