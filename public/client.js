@@ -4,6 +4,7 @@ let adminPeek = false;
 let betLimits = { min: 20, max: 1000, pot: 0 };
 let lastDealSeq = 0;
 let prevMyChips = null;
+let lastBetSyncKey = '';
 
 socket.on('connect', () => {
   const savedToken = sessionStorage.getItem(STORAGE_KEY);
@@ -184,7 +185,8 @@ function togglePeek() {
 }
 
 function syncBet(val) {
-  let num = parseInt(val, 10) || betLimits.min;
+  let num = parseInt(val, 10);
+  if (Number.isNaN(num)) num = betLimits.min;
   if (num < betLimits.min) num = betLimits.min;
   if (num > betLimits.max) num = betLimits.max;
   document.getElementById('raiseSlider').value = num;
@@ -369,7 +371,16 @@ function renderState(state) {
     slider.min = minBet;
     slider.max = maxBet;
     slider.step = Math.max(1, state.settings.smallBlind);
-    syncBet(parseInt(document.getElementById('raiseInput').value, 10) || minBet);
+
+    const betSyncKey = `${state.roundCount}|${state.phase}|${state.currentBet}|${isMyTurn ? '1' : '0'}|${minBet}|${maxBet}`;
+    if (betSyncKey !== lastBetSyncKey) {
+      lastBetSyncKey = betSyncKey;
+      document.getElementById('raiseInput').value = 0;
+      document.getElementById('raiseSlider').value = minBet;
+      syncBet(minBet);
+    } else {
+      syncBet(document.getElementById('raiseInput').value);
+    }
   }
 }
 

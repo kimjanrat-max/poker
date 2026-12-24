@@ -19,11 +19,11 @@ function makeToken() {
 }
 
 const USERS_CONFIG = [
-  { username: 'Admin', role: 'admin', hash: hashCode('Kimza_4150') },
-  { username: 'newton', role: 'player', hash: hashCode('P01') },
+  { username: 'Kim', role: 'admin', hash: hashCode('Kimza_4150') },
+  { username: 'Newton', role: 'player', hash: hashCode('P01') },
   { username: 'Ice', role: 'player', hash: hashCode('P02') },
-  { username: 'namk', role: 'player', hash: hashCode('P03') },
-  { username: 'White', role: 'player', hash: hashCode('P04') },
+  { username: 'Namk', role: 'player', hash: hashCode('P03') },
+  { username: 'white', role: 'player', hash: hashCode('P04') },
   { username: 'Player5', role: 'player', hash: hashCode('P05') },
   { username: 'Player6', role: 'player', hash: hashCode('P06') },
   { username: 'Player7', role: 'player', hash: hashCode('P07') },
@@ -166,16 +166,18 @@ function canActIndices() {
   return gameState.players.map((p, i) => (!p.folded && !p.allIn && !p.spectatorOnly ? i : -1)).filter(i => i !== -1);
 }
 function isAllInShowdownActive() {
-  const contenders = activeNonFoldedIndices();
+  const contenders = activeNonFoldedIndices().filter(i => Array.isArray(gameState.players[i].hand) && gameState.players[i].hand.length === 2);
   if (contenders.length < 2) return false;
   const hasAllIn = contenders.some(i => gameState.players[i].allIn);
-  return hasAllIn && canActIndices().length <= 1;
+  return hasAllIn && canActIndices().length === 0;
 }
 
 function broadcastState() {
   pruneRevealedPlayers();
   const revealedSet = new Set(gameState.revealedPlayers);
-  const shootout = isAllInShowdownActive() || gameState.isAllInShootout;
+  const contenders = activeNonFoldedIndices().filter(i => Array.isArray(gameState.players[i].hand) && gameState.players[i].hand.length === 2);
+  const wonByFold = gameState.phase === 'showdown' && contenders.length <= 1;
+  const shootout = !wonByFold && (isAllInShowdownActive() || gameState.isAllInShootout);
 
   gameState.players.forEach((recipient) => {
     if (!recipient.connected || !recipient.socketId) return;
@@ -190,7 +192,7 @@ function broadcastState() {
         (!isBust && !p.spectatorOnly && isSelf) ||
         isRevealedToAll ||
         (shootout && isContender) ||
-        (['showdown', 'gameover'].includes(gameState.phase) && !p.folded && !p.spectatorOnly && Array.isArray(p.hand) && p.hand.length === 2);
+        (!wonByFold && ['showdown', 'gameover'].includes(gameState.phase) && isContender);
 
       return {
         username: p.username,
@@ -485,8 +487,8 @@ function advancePhase() {
     return finishHandWithWinners([], 'Showdown');
   }
 
-  if (canActIndices().length <= 1) {
-    if (isAllInShowdownActive()) gameState.isAllInShootout = true;
+  if (canActIndices().length === 0) {
+    gameState.isAllInShootout = isAllInShowdownActive();
     gameState.turnIndex = -1; broadcastState();
     autoNextHandle = setTimeout(() => advancePhase(), 1200);
     return;
@@ -529,12 +531,15 @@ function handlePlayerAction(username, action, amount) {
   }
 
   const survivors = activeNonFoldedIndices();
-  if (survivors.length === 1) return finishHandWithWinners(survivors, 'คู่แข่งหมอบทั้งหมด');
+  if (survivors.length === 1) {
+    gameState.isAllInShootout = false;
+    return finishHandWithWinners(survivors, 'คู่แข่งหมอบทั้งหมด');
+  }
 
   const needToAct = canActIndices();
   const roundComplete = needToAct.every(i => gameState.players[i].acted && gameState.players[i].bet === gameState.currentBet);
   if (roundComplete || needToAct.length === 0) {
-    if (isAllInShowdownActive()) gameState.isAllInShootout = true;
+    gameState.isAllInShootout = isAllInShowdownActive();
     clearAllTimers(); gameState.turnIndex = -1; broadcastState();
     autoNextHandle = setTimeout(() => advancePhase(), 800);
     return;
