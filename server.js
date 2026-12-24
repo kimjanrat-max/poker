@@ -23,7 +23,7 @@ const USERS_CONFIG = [
   { username: 'newton', role: 'player', hash: hashCode('P01') },
   { username: 'Ice', role: 'player', hash: hashCode('P02') },
   { username: 'namk', role: 'player', hash: hashCode('P03') },
-  { username: 'Player4', role: 'player', hash: hashCode('P04') },
+  { username: 'White', role: 'player', hash: hashCode('P04') },
   { username: 'Player5', role: 'player', hash: hashCode('P05') },
   { username: 'Player6', role: 'player', hash: hashCode('P06') },
   { username: 'Player7', role: 'player', hash: hashCode('P07') },
